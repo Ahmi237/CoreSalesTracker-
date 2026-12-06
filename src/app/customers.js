@@ -1,25 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import {
-  Customer,
-  formatCurrency,
-  INITIAL_CUSTOMERS,
-} from '@/data/mockData';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { formatCurrency, INITIAL_CUSTOMERS } from '../data/mockData';
 
 export default function CustomersScreen() {
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
   const [search, setSearch] = useState('');
 
   const [addModalVisible, setAddModalVisible] = useState(false);
@@ -28,29 +24,21 @@ export default function CustomersScreen() {
   const [openingBalance, setOpeningBalance] = useState('');
 
   const [entryModalVisible, setEntryModalVisible] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [entryType, setEntryType] = useState<'payment' | 'credit'>('payment');
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [entryType, setEntryType] = useState('payment');
   const [entryAmount, setEntryAmount] = useState('');
 
-  const totalOutstanding = useMemo(
-    () => customers.reduce((sum, c) => sum + c.balance, 0),
-    [customers]
-  );
+  const totalOutstanding = customers.reduce((sum, c) => sum + c.balance, 0);
+  const dueCustomersCount = customers.filter((c) => c.balance > 0).length;
 
-  const dueCustomersCount = useMemo(
-    () => customers.filter((c) => c.balance > 0).length,
-    [customers]
-  );
-
-  const filteredCustomers = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return customers;
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(query) ||
-        c.phone.toLowerCase().includes(query)
-    );
-  }, [customers, search]);
+  const query = search.trim().toLowerCase();
+  const filteredCustomers = query
+    ? customers.filter(
+        (c) =>
+          c.name.toLowerCase().includes(query) ||
+          c.phone.toLowerCase().includes(query)
+      )
+    : customers;
 
   const handleAddCustomer = () => {
     if (!newName.trim()) {
@@ -58,8 +46,8 @@ export default function CustomersScreen() {
       return;
     }
 
-    const newCustomer: Customer = {
-      id: `c-${Date.now()}`,
+    const newCustomer = {
+      id: 'c-' + Date.now(),
       name: newName.trim(),
       phone: newPhone.trim() || 'No phone',
       balance: Math.max(0, Number(openingBalance) || 0),
@@ -73,7 +61,7 @@ export default function CustomersScreen() {
     setAddModalVisible(false);
   };
 
-  const openEntryModal = (customer: Customer, type: 'payment' | 'credit') => {
+  const openEntryModal = (customer, type) => {
     setSelectedCustomer(customer);
     setEntryType(type);
     setEntryAmount('');
@@ -111,12 +99,12 @@ export default function CustomersScreen() {
         title="Customers"
         subtitle="Credit balances & payments"
         rightElement={
-          <Pressable
+          <TouchableOpacity
             style={styles.addBtn}
             onPress={() => setAddModalVisible(true)}
           >
             <Text style={styles.addBtnText}>+ Add</Text>
-          </Pressable>
+          </TouchableOpacity>
         }
       />
 
@@ -189,7 +177,7 @@ export default function CustomersScreen() {
                 </View>
 
                 <View style={styles.cardActions}>
-                  <Pressable
+                  <TouchableOpacity
                     style={[
                       styles.actionBtn,
                       styles.paymentBtn,
@@ -199,14 +187,14 @@ export default function CustomersScreen() {
                     onPress={() => openEntryModal(customer, 'payment')}
                   >
                     <Text style={styles.paymentBtnText}>Record Payment</Text>
-                  </Pressable>
+                  </TouchableOpacity>
 
-                  <Pressable
+                  <TouchableOpacity
                     style={[styles.actionBtn, styles.creditBtn]}
                     onPress={() => openEntryModal(customer, 'credit')}
                   >
                     <Text style={styles.creditBtnText}>+ Add Credit</Text>
-                  </Pressable>
+                  </TouchableOpacity>
                 </View>
               </View>
             );
@@ -251,15 +239,18 @@ export default function CustomersScreen() {
             />
 
             <View style={styles.modalActions}>
-              <Pressable
+              <TouchableOpacity
                 style={styles.cancelBtn}
                 onPress={() => setAddModalVisible(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable style={styles.saveBtn} onPress={handleAddCustomer}>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.saveBtn}
+                onPress={handleAddCustomer}
+              >
                 <Text style={styles.saveBtnText}>Save Customer</Text>
-              </Pressable>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -293,17 +284,17 @@ export default function CustomersScreen() {
             />
 
             <View style={styles.modalActions}>
-              <Pressable
+              <TouchableOpacity
                 style={styles.cancelBtn}
                 onPress={() => setEntryModalVisible(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable style={styles.saveBtn} onPress={handleSaveEntry}>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveEntry}>
                 <Text style={styles.saveBtnText}>
                   {entryType === 'payment' ? 'Save Payment' : 'Save Credit'}
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -326,7 +317,7 @@ const styles = StyleSheet.create({
   addBtnText: {
     color: Colors.white,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   bannerCard: {
     marginHorizontal: Spacing.lg,
@@ -345,7 +336,7 @@ const styles = StyleSheet.create({
   },
   bannerAmount: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.white,
     marginTop: 4,
   },
@@ -358,7 +349,7 @@ const styles = StyleSheet.create({
   bannerPillText: {
     color: Colors.white,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   searchWrap: {
     paddingHorizontal: Spacing.lg,
@@ -393,7 +384,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   emptySubtitle: {
@@ -421,7 +412,7 @@ const styles = StyleSheet.create({
   },
   customerName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   customerPhone: {
@@ -434,22 +425,11 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.full,
   },
-  dueBadge: {
-    backgroundColor: Colors.dangerLight,
-  },
-  settledBadge: {
-    backgroundColor: Colors.successLight,
-  },
-  balanceText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  dueText: {
-    color: Colors.danger,
-  },
-  settledText: {
-    color: Colors.success,
-  },
+  dueBadge: { backgroundColor: Colors.dangerLight },
+  settledBadge: { backgroundColor: Colors.successLight },
+  balanceText: { fontSize: 12, fontWeight: 'bold' },
+  dueText: { color: Colors.danger },
+  settledText: { color: Colors.success },
   cardActions: {
     flexDirection: 'row',
     gap: Spacing.sm,
@@ -460,21 +440,17 @@ const styles = StyleSheet.create({
     borderRadius: Radius.sm,
     alignItems: 'center',
   },
-  paymentBtn: {
-    backgroundColor: Colors.successLight,
-  },
+  paymentBtn: { backgroundColor: Colors.successLight },
   paymentBtnText: {
     color: Colors.success,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
-  creditBtn: {
-    backgroundColor: Colors.primaryLight,
-  },
+  creditBtn: { backgroundColor: Colors.primaryLight },
   creditBtnText: {
     color: Colors.primary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   btnDisabled: {
     opacity: 0.45,
@@ -492,7 +468,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   modalSub: {
@@ -532,7 +508,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: {
     color: Colors.textSecondary,
-    fontWeight: '700',
+    fontWeight: 'bold',
     fontSize: 14,
   },
   saveBtn: {
@@ -544,7 +520,7 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     color: Colors.white,
-    fontWeight: '700',
+    fontWeight: 'bold',
     fontSize: 14,
   },
 });

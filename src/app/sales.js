@@ -1,95 +1,90 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, router } from 'expo-router';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { router } from 'expo-router';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
 import {
   formatCurrency,
   INITIAL_CUSTOMERS,
   INITIAL_PRODUCTS,
-} from '@/data/mockData';
+} from '../data/mockData';
 
 export default function SalesScreen() {
   const [search, setSearch] = useState('');
-  const [quantities, setQuantities] = useState<Record<string, number>>({
-    p1: 2,
-    p3: 1,
-  });
-  const [paymentStatus, setPaymentStatus] = useState<'Paid' | 'Credit'>('Paid');
-  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(
+  const [quantities, setQuantities] = useState({ p1: 2, p3: 1 });
+  const [paymentStatus, setPaymentStatus] = useState('Paid');
+  const [selectedCustomerId, setSelectedCustomerId] = useState(
     INITIAL_CUSTOMERS[0].id
   );
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return INITIAL_PRODUCTS;
-    return INITIAL_PRODUCTS.filter(
-      (p) =>
-        p.name.toLowerCase().includes(query) ||
-        p.category.toLowerCase().includes(query)
-    );
-  }, [search]);
+  const query = search.trim().toLowerCase();
+  const filteredProducts = query
+    ? INITIAL_PRODUCTS.filter(
+        (p) =>
+          p.name.toLowerCase().includes(query) ||
+          p.category.toLowerCase().includes(query)
+      )
+    : INITIAL_PRODUCTS;
 
-  const billSummary = useMemo(() => {
-    let itemCount = 0;
-    let total = 0;
-    let profit = 0;
+  let itemCount = 0;
+  let billTotal = 0;
+  let estProfit = 0;
 
-    for (const product of INITIAL_PRODUCTS) {
-      const qty = quantities[product.id] ?? 0;
-      if (qty > 0) {
-        itemCount += qty;
-        total += product.sellingPrice * qty;
-        profit += (product.sellingPrice - product.purchaseCost) * qty;
-      }
+  for (let i = 0; i < INITIAL_PRODUCTS.length; i++) {
+    const product = INITIAL_PRODUCTS[i];
+    const qty = quantities[product.id] || 0;
+    if (qty > 0) {
+      itemCount += qty;
+      billTotal += product.sellingPrice * qty;
+      estProfit += (product.sellingPrice - product.purchaseCost) * qty;
     }
-    return { itemCount, total, profit };
-  }, [quantities]);
+  }
 
-  const updateQty = (productId: string, delta: number, maxStock: number) => {
+  const updateQty = (productId, delta, maxStock) => {
     setQuantities((prev) => {
-      const current = prev[productId] ?? 0;
+      const current = prev[productId] || 0;
       const next = Math.max(0, Math.min(maxStock, current + delta));
+      const copy = { ...prev };
       if (next === 0) {
-        const copy = { ...prev };
         delete copy[productId];
-        return copy;
+      } else {
+        copy[productId] = next;
       }
-      return { ...prev, [productId]: next };
+      return copy;
     });
   };
 
   const handleSaveSale = () => {
-    if (billSummary.itemCount === 0) {
+    if (itemCount === 0) {
       Alert.alert('Empty Bill', 'Please select at least one product to record a sale.');
       return;
     }
 
-    const customer =
+    const foundCustomer = INITIAL_CUSTOMERS.find(
+      (c) => c.id === selectedCustomerId
+    );
+    const customerName =
       paymentStatus === 'Credit'
-        ? INITIAL_CUSTOMERS.find((c) => c.id === selectedCustomerId)?.name ?? 'Customer'
+        ? foundCustomer
+          ? foundCustomer.name
+          : 'Customer'
         : 'Walk-in Customer';
 
     Alert.alert(
       'Sale Preview Saved',
-      `Customer: ${customer}\nPayment: ${paymentStatus}\nItems: ${billSummary.itemCount}\nTotal: ${formatCurrency(
-        billSummary.total
-      )}\n\n(Static screen preview — local SQLite saving will be added next.)`,
-      [
-        {
-          text: 'OK',
-          onPress: () => setQuantities({}),
-        },
-      ]
+      `Customer: ${customerName}\nPayment: ${paymentStatus}\nItems: ${itemCount}\nTotal: ${formatCurrency(
+        billTotal
+      )}\n\n(Static screen preview — database saving will be added later.)`,
+      [{ text: 'OK', onPress: () => setQuantities({}) }]
     );
   };
 
@@ -99,13 +94,13 @@ export default function SalesScreen() {
         title="Record a Sale"
         subtitle="Select products & quantities"
         rightElement={
-          billSummary.itemCount > 0 ? (
-            <Pressable
+          itemCount > 0 ? (
+            <TouchableOpacity
               style={styles.clearBtn}
               onPress={() => setQuantities({})}
             >
               <Text style={styles.clearBtnText}>Clear</Text>
-            </Pressable>
+            </TouchableOpacity>
           ) : null
         }
       />
@@ -120,7 +115,7 @@ export default function SalesScreen() {
         />
 
         <View style={styles.paymentRow}>
-          <Pressable
+          <TouchableOpacity
             style={[
               styles.paymentTab,
               paymentStatus === 'Paid' && styles.paymentTabActive,
@@ -135,9 +130,9 @@ export default function SalesScreen() {
             >
               Cash (Paid)
             </Text>
-          </Pressable>
+          </TouchableOpacity>
 
-          <Pressable
+          <TouchableOpacity
             style={[
               styles.paymentTab,
               paymentStatus === 'Credit' && styles.paymentTabCredit,
@@ -152,16 +147,16 @@ export default function SalesScreen() {
             >
               Credit (Udhar)
             </Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
 
         {paymentStatus === 'Credit' ? (
           <View style={styles.customerPicker}>
             <View style={styles.customerHeader}>
               <Text style={styles.customerLabel}>Select Customer:</Text>
-              <Pressable onPress={() => router.push('/customers' as Href)}>
+              <TouchableOpacity onPress={() => router.push('/customers')}>
                 <Text style={styles.manageLink}>Manage Customers →</Text>
-              </Pressable>
+              </TouchableOpacity>
             </View>
             <ScrollView
               horizontal
@@ -171,7 +166,7 @@ export default function SalesScreen() {
               {INITIAL_CUSTOMERS.map((customer) => {
                 const selected = customer.id === selectedCustomerId;
                 return (
-                  <Pressable
+                  <TouchableOpacity
                     key={customer.id}
                     style={[styles.chip, selected && styles.chipSelected]}
                     onPress={() => setSelectedCustomerId(customer.id)}
@@ -184,7 +179,7 @@ export default function SalesScreen() {
                     >
                       {customer.name}
                     </Text>
-                  </Pressable>
+                  </TouchableOpacity>
                 );
               })}
             </ScrollView>
@@ -198,9 +193,10 @@ export default function SalesScreen() {
         showsVerticalScrollIndicator={false}
       >
         {filteredProducts.map((product) => {
-          const qty = quantities[product.id] ?? 0;
+          const qty = quantities[product.id] || 0;
           const outOfStock = product.stockQty === 0;
-          const isLow = product.stockQty > 0 && product.stockQty <= product.lowStockLimit;
+          const isLow =
+            product.stockQty > 0 && product.stockQty <= product.lowStockLimit;
 
           return (
             <View
@@ -220,35 +216,36 @@ export default function SalesScreen() {
                       isLow && styles.warningText,
                     ]}
                   >
-                    {outOfStock
-                      ? 'Out of stock'
-                      : `Stock: ${product.stockQty}`}
+                    {outOfStock ? 'Out of stock' : `Stock: ${product.stockQty}`}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.stepper}>
-                <Pressable
+                <TouchableOpacity
                   style={[styles.stepBtn, qty === 0 && styles.stepBtnDisabled]}
                   onPress={() => updateQty(product.id, -1, product.stockQty)}
                   disabled={qty === 0}
                 >
                   <Text style={styles.stepBtnText}>−</Text>
-                </Pressable>
+                </TouchableOpacity>
 
                 <Text style={styles.qtyText}>{qty}</Text>
 
-                <Pressable
+                <TouchableOpacity
                   style={[
                     styles.stepBtn,
                     styles.stepBtnAdd,
-                    (outOfStock || qty >= product.stockQty) && styles.stepBtnDisabled,
+                    (outOfStock || qty >= product.stockQty) &&
+                      styles.stepBtnDisabled,
                   ]}
                   onPress={() => updateQty(product.id, 1, product.stockQty)}
                   disabled={outOfStock || qty >= product.stockQty}
                 >
-                  <Text style={[styles.stepBtnText, styles.stepBtnAddText]}>+</Text>
-                </Pressable>
+                  <Text style={[styles.stepBtnText, styles.stepBtnAddText]}>
+                    +
+                  </Text>
+                </TouchableOpacity>
               </View>
             </View>
           );
@@ -259,29 +256,24 @@ export default function SalesScreen() {
         <View style={styles.billDetails}>
           <View>
             <Text style={styles.billLabel}>
-              Bill Total ({billSummary.itemCount} item{billSummary.itemCount === 1 ? '' : 's'})
+              Bill Total ({itemCount} item{itemCount === 1 ? '' : 's'})
             </Text>
-            <Text style={styles.billTotal}>
-              {formatCurrency(billSummary.total)}
-            </Text>
+            <Text style={styles.billTotal}>{formatCurrency(billTotal)}</Text>
           </View>
           <View style={styles.profitPill}>
             <Text style={styles.profitText}>
-              Est. Profit: {formatCurrency(billSummary.profit)}
+              Est. Profit: {formatCurrency(estProfit)}
             </Text>
           </View>
         </View>
 
-        <Pressable
-          style={({ pressed }) => [
-            styles.saveBtn,
-            billSummary.itemCount === 0 && styles.saveBtnDisabled,
-            pressed && styles.pressed,
-          ]}
+        <TouchableOpacity
+          style={[styles.saveBtn, itemCount === 0 && styles.saveBtnDisabled]}
+          activeOpacity={0.8}
           onPress={handleSaveSale}
         >
           <Text style={styles.saveBtnText}>Save Sale</Text>
-        </Pressable>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -300,7 +292,7 @@ const styles = StyleSheet.create({
   },
   clearBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.danger,
   },
   topControls: {
@@ -350,11 +342,11 @@ const styles = StyleSheet.create({
   },
   paymentTabTextActive: {
     color: Colors.primary,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   paymentTabCreditText: {
     color: Colors.danger,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   customerPicker: {
     paddingTop: 2,
@@ -426,7 +418,7 @@ const styles = StyleSheet.create({
   },
   productName: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   productMetaRow: {
@@ -437,7 +429,7 @@ const styles = StyleSheet.create({
   },
   productPrice: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.primary,
   },
   stockText: {
@@ -476,7 +468,7 @@ const styles = StyleSheet.create({
   },
   stepBtnText: {
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
     lineHeight: 20,
   },
@@ -487,7 +479,7 @@ const styles = StyleSheet.create({
     minWidth: 22,
     textAlign: 'center',
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   billFooter: {
@@ -510,7 +502,7 @@ const styles = StyleSheet.create({
   },
   billTotal: {
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   profitPill: {
@@ -521,7 +513,7 @@ const styles = StyleSheet.create({
   },
   profitText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.success,
   },
   saveBtn: {
@@ -536,9 +528,6 @@ const styles = StyleSheet.create({
   saveBtnText: {
     color: Colors.white,
     fontSize: 16,
-    fontWeight: '700',
-  },
-  pressed: {
-    opacity: 0.8,
+    fontWeight: 'bold',
   },
 });

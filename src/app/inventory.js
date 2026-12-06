@@ -1,27 +1,25 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { formatCurrency, INITIAL_PRODUCTS, Product } from '@/data/mockData';
-
-type FilterTab = 'All' | 'In Stock' | 'Low Stock';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { formatCurrency, INITIAL_PRODUCTS } from '../data/mockData';
 
 export default function InventoryScreen() {
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState(INITIAL_PRODUCTS);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<FilterTab>('All');
+  const [filter, setFilter] = useState('All');
   const [modalVisible, setModalVisible] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editingProduct, setEditingProduct] = useState(null);
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
@@ -30,30 +28,23 @@ export default function InventoryScreen() {
   const [stockQty, setStockQty] = useState('');
   const [lowStockLimit, setLowStockLimit] = useState('');
 
-  const lowStockCount = useMemo(
-    () => products.filter((p) => p.stockQty <= p.lowStockLimit).length,
-    [products]
-  );
+  const lowStockCount = products.filter(
+    (p) => p.stockQty <= p.lowStockLimit
+  ).length;
+  const totalUnits = products.reduce((sum, p) => sum + p.stockQty, 0);
 
-  const totalUnits = useMemo(
-    () => products.reduce((sum, p) => sum + p.stockQty, 0),
-    [products]
-  );
+  const query = search.trim().toLowerCase();
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch =
+      !query ||
+      p.name.toLowerCase().includes(query) ||
+      p.category.toLowerCase().includes(query);
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return products.filter((p) => {
-      const matchesSearch =
-        !query ||
-        p.name.toLowerCase().includes(query) ||
-        p.category.toLowerCase().includes(query);
-
-      if (!matchesSearch) return false;
-      if (filter === 'In Stock') return p.stockQty > p.lowStockLimit;
-      if (filter === 'Low Stock') return p.stockQty <= p.lowStockLimit;
-      return true;
-    });
-  }, [products, search, filter]);
+    if (!matchesSearch) return false;
+    if (filter === 'In Stock') return p.stockQty > p.lowStockLimit;
+    if (filter === 'Low Stock') return p.stockQty <= p.lowStockLimit;
+    return true;
+  });
 
   const openAddModal = () => {
     setEditingProduct(null);
@@ -66,7 +57,7 @@ export default function InventoryScreen() {
     setModalVisible(true);
   };
 
-  const openEditModal = (product: Product) => {
+  const openEditModal = (product) => {
     setEditingProduct(product);
     setName(product.name);
     setCategory(product.category);
@@ -105,8 +96,8 @@ export default function InventoryScreen() {
         )
       );
     } else {
-      const newItem: Product = {
-        id: `p-${Date.now()}`,
+      const newItem = {
+        id: 'p-' + Date.now(),
         name: name.trim(),
         category: category.trim() || 'General',
         purchaseCost: cost,
@@ -140,9 +131,9 @@ export default function InventoryScreen() {
         title="Inventory"
         subtitle="Products, prices & stock levels"
         rightElement={
-          <Pressable style={styles.addBtn} onPress={openAddModal}>
+          <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
             <Text style={styles.addBtnText}>+ Add</Text>
-          </Pressable>
+          </TouchableOpacity>
         }
       />
 
@@ -158,7 +149,9 @@ export default function InventoryScreen() {
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryItem}>
-          <Text style={[styles.summaryVal, styles.warningText]}>{lowStockCount}</Text>
+          <Text style={[styles.summaryVal, styles.warningText]}>
+            {lowStockCount}
+          </Text>
           <Text style={styles.summaryLabel}>Low Stock</Text>
         </View>
       </View>
@@ -172,23 +165,20 @@ export default function InventoryScreen() {
           onChangeText={setSearch}
         />
         <View style={styles.filterRow}>
-          {(['All', 'In Stock', 'Low Stock'] as FilterTab[]).map((tab) => {
+          {['All', 'In Stock', 'Low Stock'].map((tab) => {
             const active = filter === tab;
             return (
-              <Pressable
+              <TouchableOpacity
                 key={tab}
                 style={[styles.filterPill, active && styles.filterPillActive]}
                 onPress={() => setFilter(tab)}
               >
                 <Text
-                  style={[
-                    styles.filterText,
-                    active && styles.filterTextActive,
-                  ]}
+                  style={[styles.filterText, active && styles.filterTextActive]}
                 >
                   {tab}
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             );
           })}
         </View>
@@ -272,12 +262,12 @@ export default function InventoryScreen() {
                   </View>
                 </View>
 
-                <Pressable
+                <TouchableOpacity
                   style={styles.editBtn}
                   onPress={() => openEditModal(product)}
                 >
                   <Text style={styles.editBtnText}>Edit Product & Stock</Text>
-                </Pressable>
+                </TouchableOpacity>
               </View>
             );
           })
@@ -362,19 +352,19 @@ export default function InventoryScreen() {
 
             <View style={styles.modalActions}>
               {editingProduct ? (
-                <Pressable style={styles.deleteBtn} onPress={handleDelete}>
+                <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
                   <Text style={styles.deleteBtnText}>Delete</Text>
-                </Pressable>
+                </TouchableOpacity>
               ) : null}
-              <Pressable
+              <TouchableOpacity
                 style={styles.cancelBtn}
                 onPress={() => setModalVisible(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable style={styles.saveBtn} onPress={handleSave}>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
                 <Text style={styles.saveBtnText}>Save</Text>
-              </Pressable>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -397,7 +387,7 @@ const styles = StyleSheet.create({
   addBtnText: {
     color: Colors.white,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   summaryStrip: {
     flexDirection: 'row',
@@ -412,7 +402,7 @@ const styles = StyleSheet.create({
   },
   summaryVal: {
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   summaryLabel: {
@@ -482,7 +472,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   emptySubtitle: {
@@ -510,7 +500,7 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   categoryLabel: {
@@ -523,19 +513,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: Radius.full,
   },
-  badgeSuccess: {
-    backgroundColor: Colors.successLight,
-  },
-  badgeWarning: {
-    backgroundColor: Colors.warningLight,
-  },
-  badgeDanger: {
-    backgroundColor: Colors.dangerLight,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  badgeSuccess: { backgroundColor: Colors.successLight },
+  badgeWarning: { backgroundColor: Colors.warningLight },
+  badgeDanger: { backgroundColor: Colors.dangerLight },
+  badgeText: { fontSize: 11, fontWeight: 'bold' },
   primaryText: { color: Colors.primary },
   successText: { color: Colors.success },
   warningText: { color: Colors.warning },
@@ -555,7 +536,7 @@ const styles = StyleSheet.create({
   },
   metricVal: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
     marginTop: 2,
   },
@@ -569,7 +550,7 @@ const styles = StyleSheet.create({
   },
   editBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.primary,
   },
   modalBackdrop: {
@@ -586,7 +567,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
     marginBottom: Spacing.md,
   },
@@ -627,7 +608,7 @@ const styles = StyleSheet.create({
   },
   deleteBtnText: {
     color: Colors.danger,
-    fontWeight: '700',
+    fontWeight: 'bold',
     fontSize: 14,
   },
   cancelBtn: {
@@ -639,7 +620,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnText: {
     color: Colors.textSecondary,
-    fontWeight: '700',
+    fontWeight: 'bold',
     fontSize: 14,
   },
   saveBtn: {
@@ -651,7 +632,7 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     color: Colors.white,
-    fontWeight: '700',
+    fontWeight: 'bold',
     fontSize: 14,
   },
 });

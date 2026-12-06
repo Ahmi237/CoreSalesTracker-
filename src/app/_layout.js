@@ -2,9 +2,9 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Colors } from '@/constants/theme';
-import { TabBarIcon } from '@/components/TabBarIcon';
-import { INITIAL_PRODUCTS } from '@/data/mockData';
+import { Colors } from '../constants/theme';
+import { TabBarIcon } from '../components/TabBarIcon';
+import { INITIAL_PRODUCTS } from '../data/mockData';
 
 export default function RootLayout() {
   const lowStockCount = INITIAL_PRODUCTS.filter(

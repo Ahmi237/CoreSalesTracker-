@@ -1,42 +1,4 @@
-export interface Product {
-  id: string;
-  name: string;
-  category: string;
-  purchaseCost: number;
-  sellingPrice: number;
-  stockQty: number;
-  lowStockLimit: number;
-}
-
-export interface Customer {
-  id: string;
-  name: string;
-  phone: string;
-  balance: number;
-  lastActivity: string;
-}
-
-export interface SaleItem {
-  productId: string;
-  productName: string;
-  quantity: number;
-  unitPrice: number;
-  unitCost: number;
-}
-
-export interface SaleRecord {
-  id: string;
-  date: string;
-  time: string;
-  isToday: boolean;
-  customerName: string;
-  paymentStatus: 'Paid' | 'Credit';
-  items: SaleItem[];
-  total: number;
-  estimatedProfit: number;
-}
-
-export const INITIAL_PRODUCTS: Product[] = [
+export const INITIAL_PRODUCTS = [
   {
     id: 'p1',
     name: 'A4 Register (200 Pages)',
@@ -111,7 +73,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   },
 ];
 
-export const INITIAL_CUSTOMERS: Customer[] = [
+export const INITIAL_CUSTOMERS = [
   {
     id: 'c1',
     name: 'Bilal Ahmed',
@@ -149,7 +111,7 @@ export const INITIAL_CUSTOMERS: Customer[] = [
   },
 ];
 
-export const INITIAL_SALES: SaleRecord[] = [
+export const INITIAL_SALES = [
   {
     id: 'INV-1042',
     date: 'Today',
@@ -220,6 +182,6 @@ export const INITIAL_SALES: SaleRecord[] = [
   },
 ];
 
-export function formatCurrency(amount: number): string {
-  return `Rs. ${amount.toLocaleString('en-PK')}`;
+export function formatCurrency(amount) {
+  return 'Rs. ' + amount.toLocaleString('en-PK');
 }

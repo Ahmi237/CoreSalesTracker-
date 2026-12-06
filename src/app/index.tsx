@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import {
@@ -71,7 +71,7 @@ export default function DashboardScreen() {
               lowStockProducts.length > 0 && styles.alertCard,
               pressed && styles.pressed,
             ]}
-            onPress={() => router.push('/alerts')}
+            onPress={() => router.push('/alerts' as Href)}
           >
             <Text style={styles.kpiLabel}>Low-Stock Items</Text>
             <Text
@@ -89,7 +89,7 @@ export default function DashboardScreen() {
         {lowStockProducts.length > 0 ? (
           <Pressable
             style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
-            onPress={() => router.push('/alerts')}
+            onPress={() => router.push('/alerts' as Href)}
           >
             <View style={styles.bannerTextWrap}>
               <Text style={styles.bannerTitle}>
@@ -115,21 +115,21 @@ export default function DashboardScreen() {
               styles.actionPrimary,
               pressed && styles.pressed,
             ]}
-            onPress={() => router.push('/sales')}
+            onPress={() => router.push('/sales' as Href)}
           >
             <Text style={styles.actionPrimaryText}>+ Record Sale</Text>
           </Pressable>
 
           <Pressable
             style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-            onPress={() => router.push('/inventory')}
+            onPress={() => router.push('/inventory' as Href)}
           >
             <Text style={styles.actionBtnText}>Manage Stock</Text>
           </Pressable>
 
           <Pressable
             style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-            onPress={() => router.push('/customers')}
+            onPress={() => router.push('/customers' as Href)}
           >
             <Text style={styles.actionBtnText}>Customers</Text>
           </Pressable>
@@ -137,7 +137,7 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Recent Sales</Text>
-          <Pressable onPress={() => router.push('/history')}>
+          <Pressable onPress={() => router.push('/history' as Href)}>
             <Text style={styles.linkText}>View All →</Text>
           </Pressable>
         </View>
@@ -154,7 +154,7 @@ export default function DashboardScreen() {
                   index > 0 && styles.rowBorder,
                   pressed && styles.pressed,
                 ]}
-                onPress={() => router.push('/history')}
+                onPress={() => router.push('/history' as Href)}
               >
                 <View style={styles.saleLeft}>
                   <View style={styles.saleTitleRow}>

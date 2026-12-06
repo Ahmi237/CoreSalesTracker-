@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import {
@@ -159,7 +159,7 @@ export default function SalesScreen() {
           <View style={styles.customerPicker}>
             <View style={styles.customerHeader}>
               <Text style={styles.customerLabel}>Select Customer:</Text>
-              <Pressable onPress={() => router.push('/customers')}>
+              <Pressable onPress={() => router.push('/customers' as Href)}>
                 <Text style={styles.manageLink}>Manage Customers →</Text>
               </Pressable>
             </View>

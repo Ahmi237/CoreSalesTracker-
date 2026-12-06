@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { formatCurrency, INITIAL_PRODUCTS } from '@/data/mockData';
@@ -116,7 +116,7 @@ export default function AlertsScreen() {
                   isOut ? styles.cardDanger : styles.cardWarning,
                   pressed && styles.pressed,
                 ]}
-                onPress={() => router.push('/inventory')}
+                onPress={() => router.push('/inventory' as Href)}
               >
                 <View style={styles.cardTop}>
                   <View style={styles.titleWrap}>

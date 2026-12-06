@@ -1,42 +1,32 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, router } from 'expo-router';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import { formatCurrency, INITIAL_PRODUCTS } from '@/data/mockData';
-
-type AlertFilter = 'All' | 'Out of Stock' | 'Low Stock';
+import { router } from 'expo-router';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { formatCurrency, INITIAL_PRODUCTS } from '../data/mockData';
 
 export default function AlertsScreen() {
-  const [filter, setFilter] = useState<AlertFilter>('All');
+  const [filter, setFilter] = useState('All');
 
-  const alertProducts = useMemo(() => {
-    return INITIAL_PRODUCTS.filter((p) => p.stockQty <= p.lowStockLimit).sort(
-      (a, b) => a.stockQty - b.stockQty
-    );
-  }, []);
+  const alertProducts = INITIAL_PRODUCTS.filter(
+    (p) => p.stockQty <= p.lowStockLimit
+  ).sort((a, b) => a.stockQty - b.stockQty);
 
-  const outOfStockCount = useMemo(
-    () => alertProducts.filter((p) => p.stockQty === 0).length,
-    [alertProducts]
-  );
+  const outOfStockCount = alertProducts.filter((p) => p.stockQty === 0).length;
 
-  const filteredAlerts = useMemo(() => {
-    if (filter === 'Out of Stock') {
-      return alertProducts.filter((p) => p.stockQty === 0);
-    }
-    if (filter === 'Low Stock') {
-      return alertProducts.filter((p) => p.stockQty > 0);
-    }
-    return alertProducts;
-  }, [alertProducts, filter]);
+  const filteredAlerts =
+    filter === 'Out of Stock'
+      ? alertProducts.filter((p) => p.stockQty === 0)
+      : filter === 'Low Stock'
+        ? alertProducts.filter((p) => p.stockQty > 0)
+        : alertProducts;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -67,10 +57,10 @@ export default function AlertsScreen() {
       </View>
 
       <View style={styles.filterRow}>
-        {(['All', 'Out of Stock', 'Low Stock'] as AlertFilter[]).map((tab) => {
+        {['All', 'Out of Stock', 'Low Stock'].map((tab) => {
           const active = filter === tab;
           return (
-            <Pressable
+            <TouchableOpacity
               key={tab}
               style={[styles.filterPill, active && styles.filterPillActive]}
               onPress={() => setFilter(tab)}
@@ -80,7 +70,7 @@ export default function AlertsScreen() {
               >
                 {tab}
               </Text>
-            </Pressable>
+            </TouchableOpacity>
           );
         })}
       </View>
@@ -109,20 +99,21 @@ export default function AlertsScreen() {
             );
 
             return (
-              <Pressable
+              <TouchableOpacity
                 key={product.id}
-                style={({ pressed }) => [
+                style={[
                   styles.card,
                   isOut ? styles.cardDanger : styles.cardWarning,
-                  pressed && styles.pressed,
                 ]}
-                onPress={() => router.push('/inventory' as Href)}
+                activeOpacity={0.78}
+                onPress={() => router.push('/inventory')}
               >
                 <View style={styles.cardTop}>
                   <View style={styles.titleWrap}>
                     <Text style={styles.productName}>{product.name}</Text>
                     <Text style={styles.categoryText}>
-                      {product.category} • Cost: {formatCurrency(product.purchaseCost)}
+                      {product.category} • Cost:{' '}
+                      {formatCurrency(product.purchaseCost)}
                     </Text>
                   </View>
 
@@ -157,14 +148,15 @@ export default function AlertsScreen() {
 
                 <View style={styles.cardBottom}>
                   <Text style={styles.stockInfo}>
-                    In Stock: <Text style={styles.bold}>{product.stockQty}</Text> / Min:{' '}
+                    In Stock: <Text style={styles.bold}>{product.stockQty}</Text>{' '}
+                    / Min:{' '}
                     <Text style={styles.bold}>{product.lowStockLimit}</Text>
                   </Text>
                   <Text style={styles.restockLink}>
                     Need {deficit}+ • Restock →
                   </Text>
                 </View>
-              </Pressable>
+              </TouchableOpacity>
             );
           })
         )}
@@ -191,7 +183,7 @@ const styles = StyleSheet.create({
   },
   summaryNum: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   summaryLabel: {
@@ -250,7 +242,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   emptySubtitle: {
@@ -275,9 +267,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     borderLeftColor: Colors.warning,
   },
-  pressed: {
-    opacity: 0.78,
-  },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -289,7 +278,7 @@ const styles = StyleSheet.create({
   },
   productName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   categoryText: {
@@ -304,7 +293,7 @@ const styles = StyleSheet.create({
   },
   badgeDanger: { backgroundColor: Colors.dangerLight },
   badgeWarning: { backgroundColor: Colors.warningLight },
-  badgeText: { fontSize: 11, fontWeight: '700' },
+  badgeText: { fontSize: 11, fontWeight: 'bold' },
   progressTrack: {
     height: 6,
     borderRadius: Radius.full,
@@ -325,12 +314,12 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   bold: {
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   restockLink: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.primary,
   },
 });

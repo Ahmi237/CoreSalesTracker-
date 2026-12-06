@@ -1,20 +1,20 @@
 import React from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Href, router } from 'expo-router';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
+import { router } from 'expo-router';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
 import {
   formatCurrency,
   INITIAL_PRODUCTS,
   INITIAL_SALES,
-} from '@/data/mockData';
+} from '../data/mockData';
 
 export default function DashboardScreen() {
   const todaysSales = INITIAL_SALES.filter((sale) => sale.isToday);
@@ -65,13 +65,13 @@ export default function DashboardScreen() {
             <Text style={styles.kpiHint}>Sale minus cost</Text>
           </View>
 
-          <Pressable
-            style={({ pressed }) => [
+          <TouchableOpacity
+            style={[
               styles.kpiCard,
               lowStockProducts.length > 0 && styles.alertCard,
-              pressed && styles.pressed,
             ]}
-            onPress={() => router.push('/alerts' as Href)}
+            activeOpacity={0.75}
+            onPress={() => router.push('/alerts')}
           >
             <Text style={styles.kpiLabel}>Low-Stock Items</Text>
             <Text
@@ -83,13 +83,14 @@ export default function DashboardScreen() {
               {lowStockProducts.length}
             </Text>
             <Text style={styles.kpiHint}>Tap to restock →</Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
 
         {lowStockProducts.length > 0 ? (
-          <Pressable
-            style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
-            onPress={() => router.push('/alerts' as Href)}
+          <TouchableOpacity
+            style={styles.banner}
+            activeOpacity={0.75}
+            onPress={() => router.push('/alerts')}
           >
             <View style={styles.bannerTextWrap}>
               <Text style={styles.bannerTitle}>
@@ -104,42 +105,41 @@ export default function DashboardScreen() {
               </Text>
             </View>
             <Text style={styles.bannerAction}>View</Text>
-          </Pressable>
+          </TouchableOpacity>
         ) : null}
 
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsRow}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.actionBtn,
-              styles.actionPrimary,
-              pressed && styles.pressed,
-            ]}
-            onPress={() => router.push('/sales' as Href)}
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.actionPrimary]}
+            activeOpacity={0.8}
+            onPress={() => router.push('/sales')}
           >
             <Text style={styles.actionPrimaryText}>+ Record Sale</Text>
-          </Pressable>
+          </TouchableOpacity>
 
-          <Pressable
-            style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-            onPress={() => router.push('/inventory' as Href)}
+          <TouchableOpacity
+            style={styles.actionBtn}
+            activeOpacity={0.8}
+            onPress={() => router.push('/inventory')}
           >
             <Text style={styles.actionBtnText}>Manage Stock</Text>
-          </Pressable>
+          </TouchableOpacity>
 
-          <Pressable
-            style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}
-            onPress={() => router.push('/customers' as Href)}
+          <TouchableOpacity
+            style={styles.actionBtn}
+            activeOpacity={0.8}
+            onPress={() => router.push('/customers')}
           >
             <Text style={styles.actionBtnText}>Customers</Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Recent Sales</Text>
-          <Pressable onPress={() => router.push('/history' as Href)}>
+          <TouchableOpacity onPress={() => router.push('/history')}>
             <Text style={styles.linkText}>View All →</Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.listCard}>
@@ -147,14 +147,11 @@ export default function DashboardScreen() {
             const totalItems = sale.items.reduce((sum, i) => sum + i.quantity, 0);
             const isCredit = sale.paymentStatus === 'Credit';
             return (
-              <Pressable
+              <TouchableOpacity
                 key={sale.id}
-                style={({ pressed }) => [
-                  styles.saleRow,
-                  index > 0 && styles.rowBorder,
-                  pressed && styles.pressed,
-                ]}
-                onPress={() => router.push('/history' as Href)}
+                style={[styles.saleRow, index > 0 && styles.rowBorder]}
+                activeOpacity={0.75}
+                onPress={() => router.push('/history')}
               >
                 <View style={styles.saleLeft}>
                   <View style={styles.saleTitleRow}>
@@ -182,7 +179,7 @@ export default function DashboardScreen() {
                 </View>
 
                 <Text style={styles.saleAmount}>{formatCurrency(sale.total)}</Text>
-              </Pressable>
+              </TouchableOpacity>
             );
           })}
         </View>
@@ -213,7 +210,7 @@ const styles = StyleSheet.create({
   },
   datePillText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.primary,
   },
   sectionHeaderRow: {
@@ -225,7 +222,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
     marginTop: Spacing.sm,
     marginBottom: Spacing.sm,
@@ -241,7 +238,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   kpiCard: {
-    width: '48%',
+    width: '47%',
     flexGrow: 1,
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
@@ -260,7 +257,7 @@ const styles = StyleSheet.create({
   },
   kpiValue: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
     marginTop: 6,
   },
@@ -295,7 +292,7 @@ const styles = StyleSheet.create({
   },
   bannerTitle: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: '#92400E',
   },
   bannerSubtitle: {
@@ -305,7 +302,7 @@ const styles = StyleSheet.create({
   },
   bannerAction: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: '#92400E',
     backgroundColor: Colors.white,
     paddingHorizontal: Spacing.md,
@@ -334,7 +331,7 @@ const styles = StyleSheet.create({
   actionPrimaryText: {
     color: Colors.white,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   actionBtnText: {
     color: Colors.textPrimary,
@@ -369,7 +366,7 @@ const styles = StyleSheet.create({
   },
   saleId: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   statusBadge: {
@@ -385,7 +382,7 @@ const styles = StyleSheet.create({
   },
   statusText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
   paidText: {
     color: Colors.success,
@@ -400,10 +397,7 @@ const styles = StyleSheet.create({
   },
   saleAmount: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
-  },
-  pressed: {
-    opacity: 0.75,
   },
 });

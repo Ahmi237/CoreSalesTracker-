@@ -1,14 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, Spacing } from '@/constants/theme';
+import { Colors, Spacing } from '../constants/theme';
 
-interface ScreenHeaderProps {
-  title: string;
-  subtitle?: string;
-  rightElement?: React.ReactNode;
-}
-
-export function ScreenHeader({ title, subtitle, rightElement }: ScreenHeaderProps) {
+export function ScreenHeader({ title, subtitle, rightElement }) {
   return (
     <View style={styles.container}>
       <View style={styles.textBlock}>
@@ -38,7 +32,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   subtitle: {

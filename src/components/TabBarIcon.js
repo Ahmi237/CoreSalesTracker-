@@ -1,19 +1,15 @@
 import React from 'react';
-import { ColorValue, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-interface TabBarIconProps {
-  symbol: string;
-  color: ColorValue;
-  badgeCount?: number;
-}
-
-export function TabBarIcon({ symbol, color, badgeCount }: TabBarIconProps) {
+export function TabBarIcon({ symbol, color, badgeCount }) {
   return (
     <View style={styles.wrapper}>
-      <Text style={[styles.icon, { color }]}>{symbol}</Text>
+      <Text style={[styles.icon, { color: color }]}>{symbol}</Text>
       {badgeCount && badgeCount > 0 ? (
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>{badgeCount > 9 ? '9+' : badgeCount}</Text>
+          <Text style={styles.badgeText}>
+            {badgeCount > 9 ? '9+' : badgeCount}
+          </Text>
         </View>
       ) : null}
     </View>
@@ -47,6 +43,6 @@ const styles = StyleSheet.create({
   badgeText: {
     color: '#FFFFFF',
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
 });

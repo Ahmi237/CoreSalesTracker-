@@ -1,45 +1,33 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '@/constants/theme';
-import { ScreenHeader } from '@/components/ScreenHeader';
-import {
-  formatCurrency,
-  INITIAL_SALES,
-  SaleRecord,
-} from '@/data/mockData';
-
-type HistoryFilter = 'All' | 'Today' | 'Paid' | 'Credit';
+import { Colors, Radius, Spacing } from '../constants/theme';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { formatCurrency, INITIAL_SALES } from '../data/mockData';
 
 export default function SalesHistoryScreen() {
-  const [filter, setFilter] = useState<HistoryFilter>('All');
-  const [selectedSale, setSelectedSale] = useState<SaleRecord | null>(null);
+  const [filter, setFilter] = useState('All');
+  const [selectedSale, setSelectedSale] = useState(null);
 
-  const filteredSales = useMemo(() => {
-    return INITIAL_SALES.filter((sale) => {
-      if (filter === 'Today') return sale.isToday;
-      if (filter === 'Paid') return sale.paymentStatus === 'Paid';
-      if (filter === 'Credit') return sale.paymentStatus === 'Credit';
-      return true;
-    });
-  }, [filter]);
+  const filteredSales = INITIAL_SALES.filter((sale) => {
+    if (filter === 'Today') return sale.isToday;
+    if (filter === 'Paid') return sale.paymentStatus === 'Paid';
+    if (filter === 'Credit') return sale.paymentStatus === 'Credit';
+    return true;
+  });
 
-  const totals = useMemo(() => {
-    return filteredSales.reduce(
-      (acc, sale) => ({
-        revenue: acc.revenue + sale.total,
-        profit: acc.profit + sale.estimatedProfit,
-      }),
-      { revenue: 0, profit: 0 }
-    );
-  }, [filteredSales]);
+  const totalRevenue = filteredSales.reduce((sum, s) => sum + s.total, 0);
+  const totalProfit = filteredSales.reduce(
+    (sum, s) => sum + s.estimatedProfit,
+    0
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -56,24 +44,24 @@ export default function SalesHistoryScreen() {
         <View style={styles.divider} />
         <View style={styles.summaryItem}>
           <Text style={[styles.summaryVal, styles.primaryText]}>
-            {formatCurrency(totals.revenue)}
+            {formatCurrency(totalRevenue)}
           </Text>
           <Text style={styles.summaryLabel}>Total Amount</Text>
         </View>
         <View style={styles.divider} />
         <View style={styles.summaryItem}>
           <Text style={[styles.summaryVal, styles.successText]}>
-            {formatCurrency(totals.profit)}
+            {formatCurrency(totalProfit)}
           </Text>
           <Text style={styles.summaryLabel}>Est. Profit</Text>
         </View>
       </View>
 
       <View style={styles.filterRow}>
-        {(['All', 'Today', 'Paid', 'Credit'] as HistoryFilter[]).map((tab) => {
+        {['All', 'Today', 'Paid', 'Credit'].map((tab) => {
           const active = filter === tab;
           return (
-            <Pressable
+            <TouchableOpacity
               key={tab}
               style={[styles.filterPill, active && styles.filterPillActive]}
               onPress={() => setFilter(tab)}
@@ -83,7 +71,7 @@ export default function SalesHistoryScreen() {
               >
                 {tab}
               </Text>
-            </Pressable>
+            </TouchableOpacity>
           );
         })}
       </View>
@@ -98,9 +86,10 @@ export default function SalesHistoryScreen() {
           const itemCount = sale.items.reduce((sum, i) => sum + i.quantity, 0);
 
           return (
-            <Pressable
+            <TouchableOpacity
               key={sale.id}
-              style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+              style={styles.card}
+              activeOpacity={0.78}
               onPress={() => setSelectedSale(sale)}
             >
               <View style={styles.cardTop}>
@@ -138,7 +127,7 @@ export default function SalesHistoryScreen() {
               </View>
 
               <Text style={styles.tapHint}>Tap to view bill items →</Text>
-            </Pressable>
+            </TouchableOpacity>
           );
         })}
       </ScrollView>
@@ -214,12 +203,12 @@ export default function SalesHistoryScreen() {
                   </View>
                 </View>
 
-                <Pressable
+                <TouchableOpacity
                   style={styles.closeBtn}
                   onPress={() => setSelectedSale(null)}
                 >
                   <Text style={styles.closeBtnText}>Close</Text>
-                </Pressable>
+                </TouchableOpacity>
               </>
             ) : null}
           </View>
@@ -247,7 +236,7 @@ const styles = StyleSheet.create({
   },
   summaryVal: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   summaryLabel: {
@@ -304,9 +293,6 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: 6,
   },
-  pressed: {
-    opacity: 0.78,
-  },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -319,7 +305,7 @@ const styles = StyleSheet.create({
   },
   saleId: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   badge: {
@@ -329,12 +315,12 @@ const styles = StyleSheet.create({
   },
   paidBadge: { backgroundColor: Colors.successLight },
   creditBadge: { backgroundColor: Colors.dangerLight },
-  badgeText: { fontSize: 11, fontWeight: '700' },
+  badgeText: { fontSize: 11, fontWeight: 'bold' },
   paidText: { color: Colors.success },
   creditText: { color: Colors.danger },
   saleTotal: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   cardBottom: {
@@ -378,7 +364,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   modalSub: {
@@ -388,7 +374,7 @@ const styles = StyleSheet.create({
   },
   itemsHeader: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textSecondary,
     marginTop: Spacing.md,
     marginBottom: Spacing.sm,
@@ -420,7 +406,7 @@ const styles = StyleSheet.create({
   },
   itemLineTotal: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   totalsBox: {
@@ -436,12 +422,12 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.textPrimary,
   },
   totalValue: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: 'bold',
     color: Colors.primary,
   },
   profitLabel: {
@@ -450,7 +436,7 @@ const styles = StyleSheet.create({
   },
   profitValue: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: 'bold',
     color: Colors.success,
   },
   closeBtn: {
@@ -463,6 +449,6 @@ const styles = StyleSheet.create({
   closeBtnText: {
     color: Colors.white,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
 });

@@ -1,216 +1,187 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  FlatList,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '../constants/theme';
+import { useFocusEffect } from 'expo-router';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { formatCurrency, INITIAL_SALES } from '../data/mockData';
+import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
+import { useApp } from '../context/AppContext';
+import { getSaleDetails, getSalesHistory } from '../database/db';
+import { formatCurrency, formatDateTime } from '../utils/format';
 
-export default function SalesHistoryScreen() {
-  const [filter, setFilter] = useState('All');
+export default function HistoryScreen() {
+  const { refreshTrigger } = useApp();
+  const [sales, setSales] = useState([]);
+  const [search, setSearch] = useState('');
   const [selectedSale, setSelectedSale] = useState(null);
+  const [detailOpen, setDetailOpen] = useState(false);
 
-  const filteredSales = INITIAL_SALES.filter((sale) => {
-    if (filter === 'Today') return sale.isToday;
-    if (filter === 'Paid') return sale.paymentStatus === 'Paid';
-    if (filter === 'Credit') return sale.paymentStatus === 'Credit';
-    return true;
-  });
+  const loadHistory = useCallback(async () => {
+    try {
+      const data = await getSalesHistory();
+      setSales(data);
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  const totalRevenue = filteredSales.reduce((sum, s) => sum + s.total, 0);
-  const totalProfit = filteredSales.reduce(
-    (sum, s) => sum + s.estimatedProfit,
-    0
+  useFocusEffect(
+    useCallback(() => {
+      loadHistory();
+    }, [loadHistory, refreshTrigger])
   );
 
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return sales;
+    return sales.filter(
+      (s) =>
+        (s.customer_name || 'walk-in').toLowerCase().includes(q) ||
+        String(s.id).includes(q)
+    );
+  }, [sales, search]);
+
+  const openDetails = async (saleId) => {
+    try {
+      const details = await getSaleDetails(saleId);
+      if (details) {
+        setSelectedSale(details);
+        setDetailOpen(true);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Sales History"
-        subtitle="Saved sales & transaction details"
+        subtitle={`${sales.length} completed transaction${sales.length === 1 ? '' : 's'}`}
       />
 
-      <View style={styles.summaryStrip}>
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryVal}>{filteredSales.length}</Text>
-          <Text style={styles.summaryLabel}>Sales</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={[styles.summaryVal, styles.primaryText]}>
-            {formatCurrency(totalRevenue)}
-          </Text>
-          <Text style={styles.summaryLabel}>Total Amount</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={[styles.summaryVal, styles.successText]}>
-            {formatCurrency(totalProfit)}
-          </Text>
-          <Text style={styles.summaryLabel}>Est. Profit</Text>
-        </View>
-      </View>
+      <TextInput
+        style={styles.searchInput}
+        placeholder="Search by customer name or sale #..."
+        placeholderTextColor={Colors.textLight}
+        value={search}
+        onChangeText={setSearch}
+      />
 
-      <View style={styles.filterRow}>
-        {['All', 'Today', 'Paid', 'Credit'].map((tab) => {
-          const active = filter === tab;
-          return (
-            <TouchableOpacity
-              key={tab}
-              style={[styles.filterPill, active && styles.filterPillActive]}
-              onPress={() => setFilter(tab)}
-            >
-              <Text
-                style={[styles.filterText, active && styles.filterTextActive]}
-              >
-                {tab}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <ScrollView
-        style={styles.list}
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {filteredSales.map((sale) => {
-          const isCredit = sale.paymentStatus === 'Credit';
-          const itemCount = sale.items.reduce((sum, i) => sum + i.quantity, 0);
-
-          return (
-            <TouchableOpacity
-              key={sale.id}
-              style={styles.card}
-              activeOpacity={0.78}
-              onPress={() => setSelectedSale(sale)}
-            >
-              <View style={styles.cardTop}>
-                <View style={styles.idRow}>
-                  <Text style={styles.saleId}>{sale.id}</Text>
-                  <View
-                    style={[
-                      styles.badge,
-                      isCredit ? styles.creditBadge : styles.paidBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        isCredit ? styles.creditText : styles.paidText,
-                      ]}
-                    >
-                      {sale.paymentStatus}
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={styles.saleTotal}>
-                  {formatCurrency(sale.total)}
+        ListEmptyComponent={
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>No sales history yet</Text>
+            <Text style={styles.emptySub}>
+              Completed sales will appear here with full item details.
+            </Text>
+          </View>
+        }
+        renderItem={({ item }) => (
+          <Pressable style={styles.card} onPress={() => openDetails(item.id)}>
+            <View style={styles.cardLeft}>
+              <Text style={styles.saleTitle}>
+                Sale #{item.id} • {item.customer_name || 'Walk-in Customer'}
+              </Text>
+              <Text style={styles.saleMeta}>
+                {item.item_count} item{item.item_count === 1 ? '' : 's'} •{' '}
+                {formatDateTime(item.created_at)}
+              </Text>
+            </View>
+            <View style={styles.cardRight}>
+              <Text style={styles.amount}>{formatCurrency(item.total_amount)}</Text>
+              <View
+                style={[
+                  styles.badge,
+                  item.payment_type === 'credit' ? styles.badgeCredit : styles.badgeCash,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.badgeText,
+                    item.payment_type === 'credit'
+                      ? styles.textWarning
+                      : styles.textSuccess,
+                  ]}
+                >
+                  {item.payment_type === 'credit' ? 'Credit' : 'Cash'}
                 </Text>
               </View>
+            </View>
+          </Pressable>
+        )}
+      />
 
-              <View style={styles.cardBottom}>
-                <Text style={styles.metaText}>
-                  {sale.customerName} • {itemCount} item{itemCount > 1 ? 's' : ''}
-                </Text>
-                <Text style={styles.dateText}>
-                  {sale.date}, {sale.time}
-                </Text>
-              </View>
-
-              <Text style={styles.tapHint}>Tap to view bill items →</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
+      {/* Sale Details Modal */}
       <Modal
-        visible={selectedSale !== null}
+        visible={detailOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setSelectedSale(null)}
+        onRequestClose={() => setDetailOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            {selectedSale ? (
-              <>
-                <View style={styles.modalHeader}>
-                  <View>
-                    <Text style={styles.modalTitle}>{selectedSale.id}</Text>
-                    <Text style={styles.modalSub}>
-                      {selectedSale.date}, {selectedSale.time} •{' '}
-                      {selectedSale.customerName}
+            <Text style={styles.modalTitle}>Sale #{selectedSale?.id} Details</Text>
+            <Text style={styles.modalSub}>
+              Customer: {selectedSale?.customer_name || 'Walk-in Customer'}
+            </Text>
+            <Text style={styles.modalSub}>
+              Date: {formatDateTime(selectedSale?.created_at)}
+            </Text>
+
+            <View style={styles.divider} />
+            <Text style={styles.itemsHeader}>Purchased Items</Text>
+            <ScrollView style={styles.itemsList}>
+              {(selectedSale?.items || []).map((it) => (
+                <View key={it.id} style={styles.itemRow}>
+                  <View style={styles.itemLeft}>
+                    <Text style={styles.itemName}>{it.product_name}</Text>
+                    <Text style={styles.itemMeta}>
+                      {it.quantity} × {formatCurrency(it.unit_price)}
                     </Text>
                   </View>
-                  <View
-                    style={[
-                      styles.badge,
-                      selectedSale.paymentStatus === 'Credit'
-                        ? styles.creditBadge
-                        : styles.paidBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        selectedSale.paymentStatus === 'Credit'
-                          ? styles.creditText
-                          : styles.paidText,
-                      ]}
-                    >
-                      {selectedSale.paymentStatus}
-                    </Text>
-                  </View>
+                  <Text style={styles.itemTotal}>{formatCurrency(it.subtotal)}</Text>
                 </View>
+              ))}
+            </ScrollView>
 
-                <Text style={styles.itemsHeader}>Items Sold</Text>
-                <ScrollView style={styles.itemsScroll}>
-                  {selectedSale.items.map((item) => (
-                    <View key={item.productId} style={styles.itemRow}>
-                      <View style={styles.itemLeft}>
-                        <Text style={styles.itemName}>{item.productName}</Text>
-                        <Text style={styles.itemSub}>
-                          {item.quantity} × {formatCurrency(item.unitPrice)}
-                        </Text>
-                      </View>
-                      <Text style={styles.itemLineTotal}>
-                        {formatCurrency(item.quantity * item.unitPrice)}
-                      </Text>
-                    </View>
-                  ))}
-                </ScrollView>
+            <View style={styles.divider} />
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Total Amount</Text>
+              <Text style={styles.summaryValue}>
+                {formatCurrency(selectedSale?.total_amount)}
+              </Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Paid Amount</Text>
+              <Text style={styles.summarySubValue}>
+                {formatCurrency(selectedSale?.paid_amount)}
+              </Text>
+            </View>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Est. Profit</Text>
+              <Text style={[styles.summarySubValue, styles.textSuccess]}>
+                {formatCurrency(selectedSale?.estimated_profit)}
+              </Text>
+            </View>
 
-                <View style={styles.totalsBox}>
-                  <View style={styles.totalRow}>
-                    <Text style={styles.totalLabel}>Bill Total</Text>
-                    <Text style={styles.totalValue}>
-                      {formatCurrency(selectedSale.total)}
-                    </Text>
-                  </View>
-                  <View style={styles.totalRow}>
-                    <Text style={styles.profitLabel}>Estimated Profit</Text>
-                    <Text style={styles.profitValue}>
-                      {formatCurrency(selectedSale.estimatedProfit)}
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.closeBtn}
-                  onPress={() => setSelectedSale(null)}
-                >
-                  <Text style={styles.closeBtnText}>Close</Text>
-                </TouchableOpacity>
-              </>
-            ) : null}
+            <Pressable
+              style={styles.closeBtn}
+              onPress={() => setDetailOpen(false)}
+            >
+              <Text style={styles.closeBtnText}>Close</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
@@ -219,236 +190,96 @@ export default function SalesHistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  summaryStrip: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    paddingVertical: Spacing.sm,
-  },
-  summaryItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryVal: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: Colors.border,
-  },
-  primaryText: { color: Colors.primary },
-  successText: { color: Colors.success },
-  filterRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-  },
-  filterPill: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
+  safe: { flex: 1, backgroundColor: Colors.background },
+  searchInput: {
+    margin: Spacing.lg,
+    marginBottom: Spacing.sm,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    fontSize: 14,
+    color: Colors.textPrimary,
   },
-  filterPillActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  filterTextActive: {
-    color: Colors.white,
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
-  card: {
+  listContent: { padding: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.xxxl },
+  emptyCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
+    padding: Spacing.xxl,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
+  emptySub: { fontSize: 13, color: Colors.textMuted, marginTop: 4, textAlign: 'center' },
+  card: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
     padding: Spacing.md,
-    gap: 6,
+    marginBottom: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Shadows.sm,
   },
-  cardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  idRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  saleId: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: Radius.full,
-  },
-  paidBadge: { backgroundColor: Colors.successLight },
-  creditBadge: { backgroundColor: Colors.dangerLight },
-  badgeText: { fontSize: 11, fontWeight: 'bold' },
-  paidText: { color: Colors.success },
-  creditText: { color: Colors.danger },
-  saleTotal: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  cardBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  metaText: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-  dateText: {
-    fontSize: 12,
-    color: Colors.textMuted,
-  },
-  tapHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.primary,
-    marginTop: 2,
-  },
-  modalBackdrop: {
+  cardLeft: { flex: 1, paddingRight: Spacing.sm },
+  saleTitle: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary },
+  saleMeta: { fontSize: 11, color: Colors.textMuted, marginTop: 3 },
+  cardRight: { alignItems: 'flex-end' },
+  amount: { fontSize: 15, fontWeight: '800', color: Colors.textPrimary },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: Radius.full, marginTop: 4 },
+  badgeCash: { backgroundColor: Colors.successLight },
+  badgeCredit: { backgroundColor: Colors.warningLight },
+  badgeText: { fontSize: 10, fontWeight: '700' },
+  textSuccess: { color: Colors.success },
+  textWarning: { color: Colors.warning },
+  modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(15,23,42,0.5)',
     justifyContent: 'flex-end',
   },
   modalCard: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
     padding: Spacing.xl,
-    maxHeight: '80%',
+    maxHeight: '85%',
   },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    paddingBottom: Spacing.md,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  modalSub: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 3,
-  },
-  itemsHeader: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: Colors.textSecondary,
-    marginTop: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  itemsScroll: {
-    maxHeight: 220,
-  },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: Colors.textPrimary, marginBottom: 4 },
+  modalSub: { fontSize: 12, color: Colors.textSecondary, marginBottom: 2 },
+  divider: { height: 1, backgroundColor: Colors.border, marginVertical: Spacing.md },
+  itemsHeader: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary, marginBottom: 6 },
+  itemsList: { maxHeight: 200 },
   itemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: Spacing.sm,
+    paddingVertical: 6,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.surfaceMuted,
+    borderBottomColor: Colors.borderLight,
   },
-  itemLeft: {
-    flex: 1,
-    paddingRight: Spacing.md,
-  },
-  itemName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-  },
-  itemSub: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  itemLineTotal: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  totalsBox: {
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radius.sm,
-    padding: Spacing.md,
-    marginTop: Spacing.md,
-    gap: 6,
-  },
-  totalRow: {
+  itemLeft: { flex: 1 },
+  itemName: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+  itemMeta: { fontSize: 11, color: Colors.textMuted },
+  itemTotal: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
+  summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    marginBottom: 4,
   },
-  totalLabel: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  totalValue: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: Colors.primary,
-  },
-  profitLabel: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-  profitValue: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: Colors.success,
-  },
+  summaryLabel: { fontSize: 13, color: Colors.textSecondary, fontWeight: '600' },
+  summaryValue: { fontSize: 16, fontWeight: '800', color: Colors.textPrimary },
+  summarySubValue: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
   closeBtn: {
     marginTop: Spacing.lg,
     backgroundColor: Colors.primary,
-    borderRadius: Radius.sm,
-    paddingVertical: 12,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
     alignItems: 'center',
   },
-  closeBtnText: {
-    color: Colors.white,
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
+  closeBtnText: { color: Colors.white, fontWeight: '700', fontSize: 14 },
 });

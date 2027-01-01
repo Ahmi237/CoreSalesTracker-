@@ -1,370 +1,374 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
+  FlatList,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '../constants/theme';
+import { useFocusEffect } from 'expo-router';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { formatCurrency, INITIAL_PRODUCTS } from '../data/mockData';
+import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
+import { useApp } from '../context/AppContext';
+import {
+  addProduct,
+  deleteProduct,
+  getProducts,
+  updateProduct,
+} from '../database/db';
+import { formatCurrency } from '../utils/format';
+
+const EMPTY_FORM = {
+  name: '',
+  category: 'General',
+  purchaseCost: '',
+  sellingPrice: '',
+  stockQty: '',
+  lowStockLimit: '5',
+};
 
 export default function InventoryScreen() {
-  const [products, setProducts] = useState(INITIAL_PRODUCTS);
+  const { refreshTrigger, triggerRefresh } = useApp();
+  const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('All');
-  const [modalVisible, setModalVisible] = useState(false);
-  const [editingProduct, setEditingProduct] = useState(null);
+  const [filter, setFilter] = useState('all'); // 'all' | 'low'
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
 
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [purchaseCost, setPurchaseCost] = useState('');
-  const [sellingPrice, setSellingPrice] = useState('');
-  const [stockQty, setStockQty] = useState('');
-  const [lowStockLimit, setLowStockLimit] = useState('');
+  const loadProducts = useCallback(async () => {
+    try {
+      const data = await getProducts();
+      setProducts(data);
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  const lowStockCount = products.filter(
-    (p) => p.stockQty <= p.lowStockLimit
-  ).length;
-  const totalUnits = products.reduce((sum, p) => sum + p.stockQty, 0);
+  useFocusEffect(
+    useCallback(() => {
+      loadProducts();
+    }, [loadProducts, refreshTrigger])
+  );
 
-  const query = search.trim().toLowerCase();
-  const filteredProducts = products.filter((p) => {
-    const matchesSearch =
-      !query ||
-      p.name.toLowerCase().includes(query) ||
-      p.category.toLowerCase().includes(query);
-
-    if (!matchesSearch) return false;
-    if (filter === 'In Stock') return p.stockQty > p.lowStockLimit;
-    if (filter === 'Low Stock') return p.stockQty <= p.lowStockLimit;
-    return true;
-  });
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (filter === 'low' && p.stock_qty > p.low_stock_limit) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q)
+      );
+    });
+  }, [products, search, filter]);
 
   const openAddModal = () => {
-    setEditingProduct(null);
-    setName('');
-    setCategory('Stationery');
-    setPurchaseCost('');
-    setSellingPrice('');
-    setStockQty('');
-    setLowStockLimit('10');
-    setModalVisible(true);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setModalOpen(true);
   };
 
   const openEditModal = (product) => {
-    setEditingProduct(product);
-    setName(product.name);
-    setCategory(product.category);
-    setPurchaseCost(String(product.purchaseCost));
-    setSellingPrice(String(product.sellingPrice));
-    setStockQty(String(product.stockQty));
-    setLowStockLimit(String(product.lowStockLimit));
-    setModalVisible(true);
+    setEditingId(product.id);
+    setForm({
+      name: product.name,
+      category: product.category || 'General',
+      purchaseCost: String(product.purchase_cost ?? 0),
+      sellingPrice: String(product.selling_price ?? 0),
+      stockQty: String(product.stock_qty ?? 0),
+      lowStockLimit: String(product.low_stock_limit ?? 5),
+    });
+    setModalOpen(true);
   };
 
-  const handleSave = () => {
-    if (!name.trim()) {
-      Alert.alert('Missing Name', 'Please enter a product name.');
+  const handleSave = async () => {
+    if (!form.name.trim()) {
+      Alert.alert('Validation Error', 'Product name cannot be empty.');
+      return;
+    }
+    const sellingPrice = Number(form.sellingPrice);
+    const purchaseCost = Number(form.purchaseCost) || 0;
+    const stockQty = Number(form.stockQty);
+    const lowStockLimit = Number(form.lowStockLimit) || 5;
+
+    if (isNaN(sellingPrice) || sellingPrice <= 0) {
+      Alert.alert('Validation Error', 'Selling price must be a positive number.');
+      return;
+    }
+    if (purchaseCost < 0) {
+      Alert.alert('Validation Error', 'Purchase cost cannot be negative.');
+      return;
+    }
+    if (isNaN(stockQty) || stockQty < 0 || !Number.isInteger(stockQty)) {
+      Alert.alert('Validation Error', 'Stock quantity must be a whole number (0 or more).');
       return;
     }
 
-    const cost = Number(purchaseCost) || 0;
-    const price = Number(sellingPrice) || 0;
-    const qty = Math.max(0, Number(stockQty) || 0);
-    const limit = Math.max(0, Number(lowStockLimit) || 5);
-
-    if (editingProduct) {
-      setProducts((prev) =>
-        prev.map((item) =>
-          item.id === editingProduct.id
-            ? {
-                ...item,
-                name: name.trim(),
-                category: category.trim() || 'General',
-                purchaseCost: cost,
-                sellingPrice: price,
-                stockQty: qty,
-                lowStockLimit: limit,
-              }
-            : item
-        )
-      );
-    } else {
-      const newItem = {
-        id: 'p-' + Date.now(),
-        name: name.trim(),
-        category: category.trim() || 'General',
-        purchaseCost: cost,
-        sellingPrice: price,
-        stockQty: qty,
-        lowStockLimit: limit,
+    setSaving(true);
+    try {
+      const payload = {
+        name: form.name,
+        category: form.category,
+        purchaseCost,
+        sellingPrice,
+        stockQty,
+        lowStockLimit,
       };
-      setProducts((prev) => [newItem, ...prev]);
+      if (editingId) {
+        await updateProduct(editingId, payload);
+      } else {
+        await addProduct(payload);
+      }
+      setModalOpen(false);
+      triggerRefresh();
+      await loadProducts();
+    } catch (err) {
+      Alert.alert('Save Failed', err?.message || 'Could not save product.');
+    } finally {
+      setSaving(false);
     }
-    setModalVisible(false);
   };
 
-  const handleDelete = () => {
-    if (!editingProduct) return;
-    Alert.alert('Remove Product', `Remove "${editingProduct.name}" from list?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          setProducts((prev) => prev.filter((p) => p.id !== editingProduct.id));
-          setModalVisible(false);
+  const handleDelete = (product) => {
+    Alert.alert(
+      'Delete Product',
+      `Are you sure you want to delete "${product.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteProduct(product.id);
+              triggerRefresh();
+              await loadProducts();
+            } catch (err) {
+              Alert.alert('Cannot Delete', err?.message || 'Delete failed.');
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Inventory"
-        subtitle="Products, prices & stock levels"
+        subtitle={`${products.length} products in catalog`}
         rightElement={
-          <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
-            <Text style={styles.addBtnText}>+ Add</Text>
-          </TouchableOpacity>
+          <Pressable style={styles.addHeaderBtn} onPress={openAddModal}>
+            <Text style={styles.addHeaderBtnText}>+ Add</Text>
+          </Pressable>
         }
       />
-
-      <View style={styles.summaryStrip}>
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryVal}>{products.length}</Text>
-          <Text style={styles.summaryLabel}>Products</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryVal}>{totalUnits}</Text>
-          <Text style={styles.summaryLabel}>Total Units</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={[styles.summaryVal, styles.warningText]}>
-            {lowStockCount}
-          </Text>
-          <Text style={styles.summaryLabel}>Low Stock</Text>
-        </View>
-      </View>
 
       <View style={styles.controls}>
         <TextInput
           style={styles.searchInput}
           placeholder="Search inventory..."
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={Colors.textLight}
           value={search}
           onChangeText={setSearch}
         />
         <View style={styles.filterRow}>
-          {['All', 'In Stock', 'Low Stock'].map((tab) => {
-            const active = filter === tab;
-            return (
-              <TouchableOpacity
-                key={tab}
-                style={[styles.filterPill, active && styles.filterPillActive]}
-                onPress={() => setFilter(tab)}
-              >
-                <Text
-                  style={[styles.filterText, active && styles.filterTextActive]}
-                >
-                  {tab}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          <Pressable
+            style={[styles.filterChip, filter === 'all' && styles.filterChipActive]}
+            onPress={() => setFilter('all')}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                filter === 'all' && styles.filterTextActive,
+              ]}
+            >
+              All ({products.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.filterChip, filter === 'low' && styles.filterChipActive]}
+            onPress={() => setFilter('low')}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                filter === 'low' && styles.filterTextActive,
+              ]}
+            >
+              Low Stock ({products.filter((p) => p.stock_qty <= p.low_stock_limit).length})
+            </Text>
+          </Pressable>
         </View>
       </View>
 
-      <ScrollView
-        style={styles.list}
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {filteredProducts.length === 0 ? (
+        ListEmptyComponent={
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No products found</Text>
-            <Text style={styles.emptySubtitle}>
-              Try another search or tap + Add to create a product.
-            </Text>
+            <Text style={styles.emptyTitle}>No products yet</Text>
+            <Text style={styles.emptySub}>Tap "+ Add" to add your first product.</Text>
+            <Pressable style={styles.emptyBtn} onPress={openAddModal}>
+              <Text style={styles.emptyBtnText}>+ Add Product</Text>
+            </Pressable>
           </View>
-        ) : (
-          filteredProducts.map((product) => {
-            const isOut = product.stockQty === 0;
-            const isLow = !isOut && product.stockQty <= product.lowStockLimit;
-            const profitPerUnit = product.sellingPrice - product.purchaseCost;
-
-            return (
-              <View key={product.id} style={styles.card}>
-                <View style={styles.cardTop}>
-                  <View style={styles.cardTitleWrap}>
-                    <Text style={styles.cardTitle}>{product.name}</Text>
-                    <Text style={styles.categoryLabel}>{product.category}</Text>
-                  </View>
-
-                  <View
+        }
+        renderItem={({ item }) => {
+          const isLow = item.stock_qty <= item.low_stock_limit;
+          return (
+            <View style={styles.card}>
+              <View style={styles.cardTop}>
+                <View style={styles.cardInfo}>
+                  <Text style={styles.cardTitle}>{item.name}</Text>
+                  <Text style={styles.cardCategory}>{item.category || 'General'}</Text>
+                </View>
+                <View
+                  style={[
+                    styles.stockBadge,
+                    isLow ? styles.stockBadgeLow : styles.stockBadgeOk,
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.badge,
-                      isOut
-                        ? styles.badgeDanger
-                        : isLow
-                          ? styles.badgeWarning
-                          : styles.badgeSuccess,
+                      styles.stockBadgeText,
+                      isLow ? styles.textDanger : styles.textSuccess,
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        isOut
-                          ? styles.dangerText
-                          : isLow
-                            ? styles.warningText
-                            : styles.successText,
-                      ]}
-                    >
-                      {isOut ? 'Out of Stock' : isLow ? 'Low Stock' : 'In Stock'}
-                    </Text>
-                  </View>
+                    {item.stock_qty} in stock
+                  </Text>
                 </View>
-
-                <View style={styles.metricsRow}>
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Cost</Text>
-                    <Text style={styles.metricVal}>
-                      {formatCurrency(product.purchaseCost)}
-                    </Text>
-                  </View>
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Price</Text>
-                    <Text style={[styles.metricVal, styles.primaryText]}>
-                      {formatCurrency(product.sellingPrice)}
-                    </Text>
-                  </View>
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Profit</Text>
-                    <Text style={[styles.metricVal, styles.successText]}>
-                      {formatCurrency(profitPerUnit)}
-                    </Text>
-                  </View>
-                  <View style={styles.metricBox}>
-                    <Text style={styles.metricLabel}>Stock / Min</Text>
-                    <Text style={styles.metricVal}>
-                      {product.stockQty} / {product.lowStockLimit}
-                    </Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.editBtn}
-                  onPress={() => openEditModal(product)}
-                >
-                  <Text style={styles.editBtnText}>Edit Product & Stock</Text>
-                </TouchableOpacity>
               </View>
-            );
-          })
-        )}
-      </ScrollView>
 
+              <View style={styles.cardBottom}>
+                <View>
+                  <Text style={styles.priceText}>
+                    Sell: {formatCurrency(item.selling_price)}
+                  </Text>
+                  <Text style={styles.costText}>
+                    Cost: {formatCurrency(item.purchase_cost)} • Limit: {item.low_stock_limit}
+                  </Text>
+                </View>
+                <View style={styles.cardActions}>
+                  <Pressable
+                    style={styles.editBtn}
+                    onPress={() => openEditModal(item)}
+                  >
+                    <Text style={styles.editBtnText}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.delBtn}
+                    onPress={() => handleDelete(item)}
+                  >
+                    <Text style={styles.delBtnText}>Delete</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          );
+        }}
+      />
+
+      {/* Add / Edit Product Modal */}
       <Modal
-        visible={modalVisible}
+        visible={modalOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={() => setModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {editingProduct ? 'Edit Product' : 'Add New Product'}
+              {editingId ? 'Edit Product' : 'Add New Product'}
             </Text>
-
             <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.inputLabel}>Product Name</Text>
+              <Text style={styles.label}>Product Name *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. A4 Register"
-                value={name}
-                onChangeText={setName}
+                placeholder="e.g. A4 Copy Paper"
+                value={form.name}
+                onChangeText={(t) => setForm((f) => ({ ...f, name: t }))}
               />
 
-              <Text style={styles.inputLabel}>Category</Text>
+              <Text style={styles.label}>Category</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Stationery, Grocery"
-                value={category}
-                onChangeText={setCategory}
+                placeholder="e.g. Stationery"
+                value={form.category}
+                onChangeText={(t) => setForm((f) => ({ ...f, category: t }))}
               />
 
-              <View style={styles.twoCol}>
-                <View style={styles.col}>
-                  <Text style={styles.inputLabel}>Purchase Cost (Rs.)</Text>
+              <View style={styles.row2}>
+                <View style={styles.half}>
+                  <Text style={styles.label}>Purchase Cost</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="numeric"
                     placeholder="0"
-                    value={purchaseCost}
-                    onChangeText={setPurchaseCost}
+                    value={form.purchaseCost}
+                    onChangeText={(t) => setForm((f) => ({ ...f, purchaseCost: t }))}
                   />
                 </View>
-                <View style={styles.col}>
-                  <Text style={styles.inputLabel}>Selling Price (Rs.)</Text>
+                <View style={styles.half}>
+                  <Text style={styles.label}>Selling Price *</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="numeric"
                     placeholder="0"
-                    value={sellingPrice}
-                    onChangeText={setSellingPrice}
+                    value={form.sellingPrice}
+                    onChangeText={(t) => setForm((f) => ({ ...f, sellingPrice: t }))}
                   />
                 </View>
               </View>
 
-              <View style={styles.twoCol}>
-                <View style={styles.col}>
-                  <Text style={styles.inputLabel}>Stock Quantity</Text>
+              <View style={styles.row2}>
+                <View style={styles.half}>
+                  <Text style={styles.label}>Stock Quantity *</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="numeric"
                     placeholder="0"
-                    value={stockQty}
-                    onChangeText={setStockQty}
+                    value={form.stockQty}
+                    onChangeText={(t) => setForm((f) => ({ ...f, stockQty: t }))}
                   />
                 </View>
-                <View style={styles.col}>
-                  <Text style={styles.inputLabel}>Low-Stock Limit</Text>
+                <View style={styles.half}>
+                  <Text style={styles.label}>Low-Stock Limit</Text>
                   <TextInput
                     style={styles.input}
                     keyboardType="numeric"
-                    placeholder="10"
-                    value={lowStockLimit}
-                    onChangeText={setLowStockLimit}
+                    placeholder="5"
+                    value={form.lowStockLimit}
+                    onChangeText={(t) => setForm((f) => ({ ...f, lowStockLimit: t }))}
                   />
                 </View>
               </View>
             </ScrollView>
 
             <View style={styles.modalActions}>
-              {editingProduct ? (
-                <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
-                  <Text style={styles.deleteBtnText}>Delete</Text>
-                </TouchableOpacity>
-              ) : null}
-              <TouchableOpacity
+              <Pressable
                 style={styles.cancelBtn}
-                onPress={() => setModalVisible(false)}
+                onPress={() => setModalOpen(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-                <Text style={styles.saveBtnText}>Save</Text>
-              </TouchableOpacity>
+              </Pressable>
+              <Pressable
+                style={[styles.saveBtn, saving && styles.disabledBtn]}
+                onPress={handleSave}
+                disabled={saving}
+              >
+                <Text style={styles.saveBtnText}>
+                  {saving ? 'Saving...' : 'Save Product'}
+                </Text>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -374,67 +378,28 @@ export default function InventoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  addBtn: {
+  safe: { flex: 1, backgroundColor: Colors.background },
+  addHeaderBtn: {
     backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radius.sm,
-  },
-  addBtnText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  summaryStrip: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
     paddingVertical: Spacing.sm,
+    borderRadius: Radius.full,
   },
-  summaryItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryVal: {
-    fontSize: 17,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: Colors.border,
-  },
-  controls: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.sm,
-  },
+  addHeaderBtnText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
+  controls: { padding: Spacing.lg, paddingBottom: Spacing.sm },
   searchInput: {
     backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: Spacing.sm + 2,
     fontSize: 14,
     color: Colors.textPrimary,
+    marginBottom: Spacing.sm,
   },
-  filterRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  filterPill: {
+  filterRow: { flexDirection: 'row', gap: Spacing.sm },
+  filterChip: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
     borderRadius: Radius.full,
@@ -442,136 +407,99 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
   },
-  filterPillActive: {
+  filterChipActive: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
   },
-  filterText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  filterTextActive: {
-    color: Colors.white,
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
+  filterText: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary },
+  filterTextActive: { color: Colors.white },
+  listContent: { padding: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.xxxl },
   emptyCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
+    padding: Spacing.xxl,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
   },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
+  emptySub: { fontSize: 13, color: Colors.textMuted, marginTop: 4 },
+  emptyBtn: {
+    marginTop: Spacing.md,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: Radius.md,
   },
-  emptySubtitle: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    marginTop: 4,
-    textAlign: 'center',
-  },
+  emptyBtnText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.md,
-    gap: Spacing.md,
+    ...Shadows.sm,
   },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
-  cardTitleWrap: {
-    flex: 1,
-  },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  categoryLabel: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: Radius.full,
-  },
-  badgeSuccess: { backgroundColor: Colors.successLight },
-  badgeWarning: { backgroundColor: Colors.warningLight },
-  badgeDanger: { backgroundColor: Colors.dangerLight },
-  badgeText: { fontSize: 11, fontWeight: 'bold' },
-  primaryText: { color: Colors.primary },
-  successText: { color: Colors.success },
-  warningText: { color: Colors.warning },
-  dangerText: { color: Colors.danger },
-  metricsRow: {
+  cardInfo: { flex: 1, paddingRight: Spacing.sm },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: Colors.textPrimary },
+  cardCategory: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
+  stockBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full },
+  stockBadgeOk: { backgroundColor: Colors.successLight },
+  stockBadgeLow: { backgroundColor: Colors.dangerLight },
+  stockBadgeText: { fontSize: 11, fontWeight: '700' },
+  textSuccess: { color: Colors.success },
+  textDanger: { color: Colors.danger },
+  cardBottom: {
     flexDirection: 'row',
-    backgroundColor: Colors.surfaceMuted,
-    borderRadius: Radius.sm,
-    padding: Spacing.sm,
-  },
-  metricBox: {
-    flex: 1,
-  },
-  metricLabel: {
-    fontSize: 11,
-    color: Colors.textMuted,
-  },
-  metricVal: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-    marginTop: 2,
-  },
-  editBtn: {
-    borderWidth: 1,
-    borderColor: Colors.primaryBorder,
-    backgroundColor: Colors.primaryLight,
-    borderRadius: Radius.sm,
-    paddingVertical: 8,
+    justifyContent: 'space-between',
     alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    paddingTop: Spacing.sm,
   },
-  editBtnText: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: Colors.primary,
+  priceText: { fontSize: 14, fontWeight: '800', color: Colors.textPrimary },
+  costText: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
+  cardActions: { flexDirection: 'row', gap: Spacing.sm },
+  editBtn: {
+    backgroundColor: Colors.primaryLight,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
   },
-  modalBackdrop: {
+  editBtnText: { color: Colors.primary, fontWeight: '700', fontSize: 12 },
+  delBtn: {
+    backgroundColor: Colors.dangerLight,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
+  },
+  delBtnText: { color: Colors.danger, fontWeight: '700', fontSize: 12 },
+  modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(15,23,42,0.5)',
     justifyContent: 'flex-end',
   },
   modalCard: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
     padding: Spacing.xl,
     maxHeight: '85%',
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: Colors.textPrimary,
     marginBottom: Spacing.md,
   },
-  inputLabel: {
+  label: {
     fontSize: 12,
     fontWeight: '600',
     color: Colors.textSecondary,
@@ -579,60 +507,35 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   input: {
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.sm,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: Spacing.sm + 2,
     fontSize: 14,
     color: Colors.textPrimary,
-    backgroundColor: Colors.surfaceMuted,
   },
-  twoCol: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  col: {
-    flex: 1,
-  },
+  row2: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.sm },
+  half: { flex: 1 },
   modalActions: {
     flexDirection: 'row',
     gap: Spacing.sm,
     marginTop: Spacing.xl,
   },
-  deleteBtn: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.dangerLight,
-  },
-  deleteBtnText: {
-    color: Colors.danger,
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
   cancelBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radius.sm,
     backgroundColor: Colors.surfaceMuted,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
     alignItems: 'center',
   },
-  cancelBtnText: {
-    color: Colors.textSecondary,
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
+  cancelBtnText: { fontWeight: '700', color: Colors.textSecondary },
   saveBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radius.sm,
     backgroundColor: Colors.primary,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
     alignItems: 'center',
   },
-  saveBtnText: {
-    color: Colors.white,
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
+  disabledBtn: { opacity: 0.6 },
+  saveBtnText: { fontWeight: '700', color: Colors.white },
 });

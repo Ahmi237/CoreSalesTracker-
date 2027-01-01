@@ -1,301 +1,417 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
+  FlatList,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Radius, Spacing } from '../constants/theme';
+import { useFocusEffect } from 'expo-router';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { formatCurrency, INITIAL_CUSTOMERS } from '../data/mockData';
+import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
+import { useApp } from '../context/AppContext';
+import {
+  addCustomer,
+  deleteCustomer,
+  getCustomerHistory,
+  getCustomers,
+  recordCustomerPayment,
+  updateCustomer,
+} from '../database/db';
+import { formatCurrency, formatDateTime } from '../utils/format';
 
 export default function CustomersScreen() {
-  const [customers, setCustomers] = useState(INITIAL_CUSTOMERS);
+  const { refreshTrigger, triggerRefresh } = useApp();
+  const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
 
-  const [addModalVisible, setAddModalVisible] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [openingBalance, setOpeningBalance] = useState('');
+  // Add/Edit Modal
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [notes, setNotes] = useState('');
+  const [initialBalance, setInitialBalance] = useState('0');
 
-  const [entryModalVisible, setEntryModalVisible] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [entryType, setEntryType] = useState('payment');
-  const [entryAmount, setEntryAmount] = useState('');
+  // Payment Modal
+  const [payModalOpen, setPayModalOpen] = useState(false);
+  const [payCustomer, setPayCustomer] = useState(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payNote, setPayNote] = useState('');
 
-  const totalOutstanding = customers.reduce((sum, c) => sum + c.balance, 0);
-  const dueCustomersCount = customers.filter((c) => c.balance > 0).length;
+  // History Modal
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyCustomer, setHistoryCustomer] = useState(null);
+  const [historyData, setHistoryData] = useState({ sales: [], payments: [] });
 
-  const query = search.trim().toLowerCase();
-  const filteredCustomers = query
-    ? customers.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query) ||
-          c.phone.toLowerCase().includes(query)
-      )
-    : customers;
-
-  const handleAddCustomer = () => {
-    if (!newName.trim()) {
-      Alert.alert('Missing Name', 'Please enter the customer name.');
-      return;
+  const loadCustomers = useCallback(async () => {
+    try {
+      const data = await getCustomers();
+      setCustomers(data);
+    } catch {
+      // ignore
     }
+  }, []);
 
-    const newCustomer = {
-      id: 'c-' + Date.now(),
-      name: newName.trim(),
-      phone: newPhone.trim() || 'No phone',
-      balance: Math.max(0, Number(openingBalance) || 0),
-      lastActivity: 'Just now',
-    };
+  useFocusEffect(
+    useCallback(() => {
+      loadCustomers();
+    }, [loadCustomers, refreshTrigger])
+  );
 
-    setCustomers((prev) => [newCustomer, ...prev]);
-    setNewName('');
-    setNewPhone('');
-    setOpeningBalance('');
-    setAddModalVisible(false);
-  };
-
-  const openEntryModal = (customer, type) => {
-    setSelectedCustomer(customer);
-    setEntryType(type);
-    setEntryAmount('');
-    setEntryModalVisible(true);
-  };
-
-  const handleSaveEntry = () => {
-    if (!selectedCustomer) return;
-    const amount = Number(entryAmount) || 0;
-    if (amount <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter an amount greater than 0.');
-      return;
-    }
-
-    setCustomers((prev) =>
-      prev.map((c) => {
-        if (c.id !== selectedCustomer.id) return c;
-        const nextBalance =
-          entryType === 'payment'
-            ? Math.max(0, c.balance - amount)
-            : c.balance + amount;
-        return {
-          ...c,
-          balance: nextBalance,
-          lastActivity: 'Just now',
-        };
-      })
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone || '').toLowerCase().includes(q)
     );
-    setEntryModalVisible(false);
+  }, [customers, search]);
+
+  const openAdd = () => {
+    setEditingId(null);
+    setName('');
+    setPhone('');
+    setNotes('');
+    setInitialBalance('0');
+    setFormModalOpen(true);
+  };
+
+  const openEdit = (c) => {
+    setEditingId(c.id);
+    setName(c.name);
+    setPhone(c.phone || '');
+    setNotes(c.notes || '');
+    setInitialBalance(String(c.balance ?? 0));
+    setFormModalOpen(true);
+  };
+
+  const handleSaveCustomer = async () => {
+    if (!name.trim()) {
+      Alert.alert('Validation Error', 'Customer name is required.');
+      return;
+    }
+    try {
+      if (editingId) {
+        await updateCustomer(editingId, { name, phone, notes });
+      } else {
+        await addCustomer({
+          name,
+          phone,
+          notes,
+          balance: Number(initialBalance) || 0,
+        });
+      }
+      setFormModalOpen(false);
+      triggerRefresh();
+      await loadCustomers();
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Could not save customer.');
+    }
+  };
+
+  const handleDelete = (c) => {
+    Alert.alert(
+      'Delete Customer',
+      `Delete "${c.name}"? Their past sales will remain as Walk-in.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteCustomer(c.id);
+              triggerRefresh();
+              await loadCustomers();
+            } catch (err) {
+              Alert.alert('Error', err?.message || 'Delete failed.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const openPayment = (c) => {
+    setPayCustomer(c);
+    setPayAmount('');
+    setPayNote('');
+    setPayModalOpen(true);
+  };
+
+  const handleRecordPayment = async () => {
+    try {
+      await recordCustomerPayment(payCustomer.id, payAmount, payNote);
+      setPayModalOpen(false);
+      triggerRefresh();
+      await loadCustomers();
+      Alert.alert('Payment Recorded', 'Customer balance has been updated.');
+    } catch (err) {
+      Alert.alert('Invalid Payment', err?.message || 'Could not record payment.');
+    }
+  };
+
+  const openHistory = async (c) => {
+    setHistoryCustomer(c);
+    try {
+      const data = await getCustomerHistory(c.id);
+      setHistoryData(data);
+    } catch {
+      setHistoryData({ sales: [], payments: [] });
+    }
+    setHistoryModalOpen(true);
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Customers"
-        subtitle="Credit balances & payments"
+        subtitle={`${customers.length} registered clients`}
         rightElement={
-          <TouchableOpacity
-            style={styles.addBtn}
-            onPress={() => setAddModalVisible(true)}
-          >
+          <Pressable style={styles.addBtn} onPress={openAdd}>
             <Text style={styles.addBtnText}>+ Add</Text>
-          </TouchableOpacity>
+          </Pressable>
         }
       />
 
-      <View style={styles.bannerCard}>
-        <View>
-          <Text style={styles.bannerLabel}>Total Receivable Balance</Text>
-          <Text style={styles.bannerAmount}>
-            {formatCurrency(totalOutstanding)}
-          </Text>
-        </View>
-        <View style={styles.bannerPill}>
-          <Text style={styles.bannerPillText}>
-            {dueCustomersCount} with balance
-          </Text>
-        </View>
-      </View>
+      <TextInput
+        style={styles.searchInput}
+        placeholder="Search by name or phone..."
+        placeholderTextColor={Colors.textLight}
+        value={search}
+        onChangeText={setSearch}
+      />
 
-      <View style={styles.searchWrap}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search customer by name or phone..."
-          placeholderTextColor={Colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-        />
-      </View>
-
-      <ScrollView
-        style={styles.list}
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {filteredCustomers.length === 0 ? (
+        ListEmptyComponent={
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No customers yet</Text>
-            <Text style={styles.emptySubtitle}>
-              Tap + Add to save a customer and track credit balances.
+            <Text style={styles.emptySub}>
+              Add customers to track credit sales and payments.
             </Text>
           </View>
-        ) : (
-          filteredCustomers.map((customer) => {
-            const hasDue = customer.balance > 0;
-            return (
-              <View key={customer.id} style={styles.card}>
-                <View style={styles.cardTop}>
-                  <View style={styles.cardInfo}>
-                    <Text style={styles.customerName}>{customer.name}</Text>
-                    <Text style={styles.customerPhone}>
-                      {customer.phone} • {customer.lastActivity}
-                    </Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.balanceBadge,
-                      hasDue ? styles.dueBadge : styles.settledBadge,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.balanceText,
-                        hasDue ? styles.dueText : styles.settledText,
-                      ]}
-                    >
-                      {hasDue
-                        ? `${formatCurrency(customer.balance)} Due`
-                        : 'Settled'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.cardActions}>
-                  <TouchableOpacity
-                    style={[
-                      styles.actionBtn,
-                      styles.paymentBtn,
-                      !hasDue && styles.btnDisabled,
-                    ]}
-                    disabled={!hasDue}
-                    onPress={() => openEntryModal(customer, 'payment')}
-                  >
-                    <Text style={styles.paymentBtnText}>Record Payment</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.actionBtn, styles.creditBtn]}
-                    onPress={() => openEntryModal(customer, 'credit')}
-                  >
-                    <Text style={styles.creditBtnText}>+ Add Credit</Text>
-                  </TouchableOpacity>
-                </View>
+        }
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            <View style={styles.cardTop}>
+              <View style={styles.cardInfo}>
+                <Text style={styles.name}>{item.name}</Text>
+                <Text style={styles.phone}>{item.phone || 'No phone'}</Text>
+                {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
               </View>
-            );
-          })
-        )}
-      </ScrollView>
+              <View style={styles.balanceBox}>
+                <Text style={styles.balanceLabel}>Balance Due</Text>
+                <Text
+                  style={[
+                    styles.balanceValue,
+                    item.balance > 0 ? styles.textWarning : styles.textSuccess,
+                  ]}
+                >
+                  {formatCurrency(item.balance)}
+                </Text>
+              </View>
+            </View>
 
+            <View style={styles.actions}>
+              {item.balance > 0 && (
+                <Pressable
+                  style={styles.payBtn}
+                  onPress={() => openPayment(item)}
+                >
+                  <Text style={styles.payBtnText}>Record Payment</Text>
+                </Pressable>
+              )}
+              <Pressable
+                style={styles.histBtn}
+                onPress={() => openHistory(item)}
+              >
+                <Text style={styles.histBtnText}>History</Text>
+              </Pressable>
+              <Pressable style={styles.editBtn} onPress={() => openEdit(item)}>
+                <Text style={styles.editBtnText}>Edit</Text>
+              </Pressable>
+              <Pressable style={styles.delBtn} onPress={() => handleDelete(item)}>
+                <Text style={styles.delBtnText}>Delete</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+      />
+
+      {/* Add / Edit Customer Modal */}
       <Modal
-        visible={addModalVisible}
+        visible={formModalOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setAddModalVisible(false)}
+        onRequestClose={() => setFormModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Add New Customer</Text>
-
-            <Text style={styles.inputLabel}>Customer Name</Text>
+            <Text style={styles.modalTitle}>
+              {editingId ? 'Edit Customer' : 'Add Customer'}
+            </Text>
+            <Text style={styles.label}>Customer Name *</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. Bilal Ahmed"
-              value={newName}
-              onChangeText={setNewName}
+              placeholder="e.g. Ali Raza"
+              value={name}
+              onChangeText={setName}
             />
-
-            <Text style={styles.inputLabel}>Phone Number</Text>
+            <Text style={styles.label}>Phone Number</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. 0301-1234567"
+              placeholder="e.g. 0300-1234567"
               keyboardType="phone-pad"
-              value={newPhone}
-              onChangeText={setNewPhone}
+              value={phone}
+              onChangeText={setPhone}
             />
-
-            <Text style={styles.inputLabel}>Opening Credit Balance (Rs.)</Text>
+            <Text style={styles.label}>Notes</Text>
             <TextInput
               style={styles.input}
-              placeholder="0"
-              keyboardType="numeric"
-              value={openingBalance}
-              onChangeText={setOpeningBalance}
+              placeholder="Optional notes"
+              value={notes}
+              onChangeText={setNotes}
             />
-
+            {!editingId && (
+              <>
+                <Text style={styles.label}>Opening Balance (PKR)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="0"
+                  value={initialBalance}
+                  onChangeText={setInitialBalance}
+                />
+              </>
+            )}
             <View style={styles.modalActions}>
-              <TouchableOpacity
+              <Pressable
                 style={styles.cancelBtn}
-                onPress={() => setAddModalVisible(false)}
+                onPress={() => setFormModalOpen(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.saveBtn}
-                onPress={handleAddCustomer}
-              >
-                <Text style={styles.saveBtnText}>Save Customer</Text>
-              </TouchableOpacity>
+              </Pressable>
+              <Pressable style={styles.saveBtn} onPress={handleSaveCustomer}>
+                <Text style={styles.saveBtnText}>Save</Text>
+              </Pressable>
             </View>
           </View>
         </View>
       </Modal>
 
+      {/* Record Payment Modal */}
       <Modal
-        visible={entryModalVisible}
+        visible={payModalOpen}
         animationType="slide"
         transparent
-        onRequestClose={() => setEntryModalVisible(false)}
+        onRequestClose={() => setPayModalOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {entryType === 'payment' ? 'Record Payment' : 'Add Credit Entry'}
+              Payment from {payCustomer?.name}
             </Text>
-            {selectedCustomer ? (
-              <Text style={styles.modalSub}>
-                {selectedCustomer.name} • Current Balance:{' '}
-                {formatCurrency(selectedCustomer.balance)}
-              </Text>
-            ) : null}
-
-            <Text style={styles.inputLabel}>Amount (Rs.)</Text>
+            <Text style={styles.subInfo}>
+              Current Balance: {formatCurrency(payCustomer?.balance || 0)}
+            </Text>
+            <Text style={styles.label}>Payment Amount (PKR) *</Text>
             <TextInput
               style={styles.input}
-              placeholder="Enter amount"
               keyboardType="numeric"
-              value={entryAmount}
-              onChangeText={setEntryAmount}
+              placeholder="Enter amount"
+              value={payAmount}
+              onChangeText={setPayAmount}
             />
-
+            <Text style={styles.label}>Note</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Cash received"
+              value={payNote}
+              onChangeText={setPayNote}
+            />
             <View style={styles.modalActions}>
-              <TouchableOpacity
+              <Pressable
                 style={styles.cancelBtn}
-                onPress={() => setEntryModalVisible(false)}
+                onPress={() => setPayModalOpen(false)}
               >
                 <Text style={styles.cancelBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.saveBtn} onPress={handleSaveEntry}>
-                <Text style={styles.saveBtnText}>
-                  {entryType === 'payment' ? 'Save Payment' : 'Save Credit'}
-                </Text>
-              </TouchableOpacity>
+              </Pressable>
+              <Pressable style={styles.saveBtn} onPress={handleRecordPayment}>
+                <Text style={styles.saveBtnText}>Save Payment</Text>
+              </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Customer History Modal */}
+      <Modal
+        visible={historyModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setHistoryModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { maxHeight: '80%' }]}>
+            <Text style={styles.modalTitle}>
+              {historyCustomer?.name} — Activity
+            </Text>
+            <ScrollView>
+              <Text style={styles.histSection}>Sales ({historyData.sales.length})</Text>
+              {historyData.sales.length === 0 ? (
+                <Text style={styles.histEmpty}>No sales recorded.</Text>
+              ) : (
+                historyData.sales.map((s) => (
+                  <View key={s.id} style={styles.histRow}>
+                    <Text style={styles.histMain}>
+                      Sale #{s.id} ({s.payment_type})
+                    </Text>
+                    <Text style={styles.histAmount}>
+                      {formatCurrency(s.total_amount)}
+                    </Text>
+                  </View>
+                ))
+              )}
+
+              <Text style={[styles.histSection, { marginTop: Spacing.md }]}>
+                Payments ({historyData.payments.length})
+              </Text>
+              {historyData.payments.length === 0 ? (
+                <Text style={styles.histEmpty}>No payments recorded.</Text>
+              ) : (
+                historyData.payments.map((p) => (
+                  <View key={p.id} style={styles.histRow}>
+                    <View>
+                      <Text style={styles.histMain}>
+                        {p.note || 'Payment'}
+                      </Text>
+                      <Text style={styles.histDate}>
+                        {formatDateTime(p.created_at)}
+                      </Text>
+                    </View>
+                    <Text style={[styles.histAmount, styles.textSuccess]}>
+                      -{formatCurrency(p.amount)}
+                    </Text>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+            <Pressable
+              style={[styles.cancelBtn, { marginTop: Spacing.md, flex: 0 }]}
+              onPress={() => setHistoryModalOpen(false)}
+            >
+              <Text style={styles.cancelBtnText}>Close</Text>
+            </Pressable>
           </View>
         </View>
       </Modal>
@@ -304,223 +420,148 @@ export default function CustomersScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safe: { flex: 1, backgroundColor: Colors.background },
   addBtn: {
     backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radius.sm,
-  },
-  addBtnText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  bannerCard: {
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.md,
-    padding: Spacing.lg,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  bannerLabel: {
-    fontSize: 12,
-    color: '#DBEAFE',
-    fontWeight: '600',
-  },
-  bannerAmount: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: Colors.white,
-    marginTop: 4,
-  },
-  bannerPill: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.full,
   },
-  bannerPillText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  searchWrap: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-  },
+  addBtnText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
   searchInput: {
+    margin: Spacing.lg,
+    marginBottom: Spacing.sm,
     backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: Spacing.sm + 2,
     fontSize: 14,
     color: Colors.textPrimary,
   },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
+  listContent: { padding: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Spacing.xxxl },
   emptyCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
+    padding: Spacing.xxl,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
   },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: Colors.textMuted,
-    marginTop: 4,
-    textAlign: 'center',
-  },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: Colors.textPrimary },
+  emptySub: { fontSize: 13, color: Colors.textMuted, marginTop: 4, textAlign: 'center' },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.md,
-    gap: Spacing.md,
+    ...Shadows.sm,
   },
-  cardTop: {
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.sm },
+  cardInfo: { flex: 1, paddingRight: Spacing.sm },
+  name: { fontSize: 15, fontWeight: '700', color: Colors.textPrimary },
+  phone: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
+  notes: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  balanceBox: { alignItems: 'flex-end' },
+  balanceLabel: { fontSize: 10, color: Colors.textMuted, fontWeight: '600' },
+  balanceValue: { fontSize: 15, fontWeight: '800', marginTop: 2 },
+  textWarning: { color: Colors.warning },
+  textSuccess: { color: Colors.success },
+  actions: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    paddingTop: Spacing.sm,
   },
-  cardInfo: {
-    flex: 1,
-  },
-  customerName: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  customerPhone: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 3,
-  },
-  balanceBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.full,
-  },
-  dueBadge: { backgroundColor: Colors.dangerLight },
-  settledBadge: { backgroundColor: Colors.successLight },
-  balanceText: { fontSize: 12, fontWeight: 'bold' },
-  dueText: { color: Colors.danger },
-  settledText: { color: Colors.success },
-  cardActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  actionBtn: {
-    flex: 1,
-    paddingVertical: 9,
+  payBtn: {
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
     borderRadius: Radius.sm,
-    alignItems: 'center',
   },
-  paymentBtn: { backgroundColor: Colors.successLight },
-  paymentBtnText: {
-    color: Colors.success,
-    fontSize: 13,
-    fontWeight: 'bold',
+  payBtnText: { color: Colors.success, fontWeight: '700', fontSize: 12 },
+  histBtn: {
+    backgroundColor: Colors.surfaceMuted,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
   },
-  creditBtn: { backgroundColor: Colors.primaryLight },
-  creditBtnText: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: 'bold',
+  histBtnText: { color: Colors.textSecondary, fontWeight: '700', fontSize: 12 },
+  editBtn: {
+    backgroundColor: Colors.primaryLight,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
   },
-  btnDisabled: {
-    opacity: 0.45,
+  editBtnText: { color: Colors.primary, fontWeight: '700', fontSize: 12 },
+  delBtn: {
+    backgroundColor: Colors.dangerLight,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
   },
-  modalBackdrop: {
+  delBtnText: { color: Colors.danger, fontWeight: '700', fontSize: 12 },
+  modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    backgroundColor: 'rgba(15,23,42,0.5)',
     justifyContent: 'flex-end',
   },
   modalCard: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.lg,
-    borderTopRightRadius: Radius.lg,
+    borderTopLeftRadius: Radius.xl,
+    borderTopRightRadius: Radius.xl,
     padding: Spacing.xl,
   },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  modalSub: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 4,
-    marginBottom: Spacing.sm,
-  },
-  inputLabel: {
+  modalTitle: { fontSize: 18, fontWeight: '700', color: Colors.textPrimary, marginBottom: Spacing.sm },
+  subInfo: { fontSize: 13, color: Colors.textSecondary, marginBottom: Spacing.sm },
+  label: {
     fontSize: 12,
     fontWeight: '600',
     color: Colors.textSecondary,
     marginBottom: 4,
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
   },
   input: {
-    borderWidth: 1,
-    borderColor: Colors.border,
+    backgroundColor: Colors.surfaceMuted,
     borderRadius: Radius.sm,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingVertical: Spacing.sm + 2,
     fontSize: 14,
     color: Colors.textPrimary,
-    backgroundColor: Colors.surfaceMuted,
   },
-  modalActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xl,
-  },
+  modalActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xl },
   cancelBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radius.sm,
     backgroundColor: Colors.surfaceMuted,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
     alignItems: 'center',
   },
-  cancelBtnText: {
-    color: Colors.textSecondary,
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
+  cancelBtnText: { fontWeight: '700', color: Colors.textSecondary },
   saveBtn: {
     flex: 1,
-    paddingVertical: 12,
-    borderRadius: Radius.sm,
     backgroundColor: Colors.primary,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.md,
     alignItems: 'center',
   },
-  saveBtnText: {
-    color: Colors.white,
-    fontWeight: 'bold',
-    fontSize: 14,
+  saveBtnText: { fontWeight: '700', color: Colors.white },
+  histSection: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary, marginBottom: 6 },
+  histEmpty: { fontSize: 12, color: Colors.textMuted, marginBottom: 8 },
+  histRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
   },
+  histMain: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+  histDate: { fontSize: 11, color: Colors.textMuted },
+  histAmount: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
 });

@@ -1,325 +1,209 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
-  ScrollView,
+  Alert,
+  FlatList,
+  Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { Colors, Radius, Spacing } from '../constants/theme';
+import { router, useFocusEffect } from 'expo-router';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { formatCurrency, INITIAL_PRODUCTS } from '../data/mockData';
+import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
+import { useApp } from '../context/AppContext';
+import { getLowStockProducts, updateProduct } from '../database/db';
+import { formatCurrency } from '../utils/format';
 
 export default function AlertsScreen() {
-  const [filter, setFilter] = useState('All');
+  const { refreshTrigger, triggerRefresh } = useApp();
+  const [alerts, setAlerts] = useState([]);
 
-  const alertProducts = INITIAL_PRODUCTS.filter(
-    (p) => p.stockQty <= p.lowStockLimit
-  ).sort((a, b) => a.stockQty - b.stockQty);
+  const loadAlerts = useCallback(async () => {
+    try {
+      const data = await getLowStockProducts();
+      setAlerts(data);
+    } catch {
+      // ignore
+    }
+  }, []);
 
-  const outOfStockCount = alertProducts.filter((p) => p.stockQty === 0).length;
+  useFocusEffect(
+    useCallback(() => {
+      loadAlerts();
+    }, [loadAlerts, refreshTrigger])
+  );
 
-  const filteredAlerts =
-    filter === 'Out of Stock'
-      ? alertProducts.filter((p) => p.stockQty === 0)
-      : filter === 'Low Stock'
-        ? alertProducts.filter((p) => p.stockQty > 0)
-        : alertProducts;
+  const handleQuickRestock = async (product) => {
+    try {
+      await updateProduct(product.id, {
+        name: product.name,
+        category: product.category,
+        purchaseCost: product.purchase_cost,
+        sellingPrice: product.selling_price,
+        stockQty: product.stock_qty + 10,
+        lowStockLimit: product.low_stock_limit,
+      });
+      triggerRefresh();
+      await loadAlerts();
+      Alert.alert('Restocked', `Added 10 units to "${product.name}".`);
+    } catch (err) {
+      Alert.alert('Error', err?.message || 'Could not restock product.');
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
-        title="Low-Stock Alerts"
-        subtitle="Tap an alert to open Inventory"
+        title="Low Stock Alerts"
+        subtitle={
+          alerts.length > 0
+            ? `${alerts.length} product${alerts.length === 1 ? '' : 's'} need restocking`
+            : 'All stock levels are healthy'
+        }
       />
 
-      <View style={styles.summaryBanner}>
-        <View style={styles.summaryItem}>
-          <Text style={styles.summaryNum}>{alertProducts.length}</Text>
-          <Text style={styles.summaryLabel}>Total Alerts</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={[styles.summaryNum, styles.dangerText]}>
-            {outOfStockCount}
-          </Text>
-          <Text style={styles.summaryLabel}>Out of Stock</Text>
-        </View>
-        <View style={styles.divider} />
-        <View style={styles.summaryItem}>
-          <Text style={[styles.summaryNum, styles.warningText]}>
-            {alertProducts.length - outOfStockCount}
-          </Text>
-          <Text style={styles.summaryLabel}>Low Stock</Text>
-        </View>
-      </View>
-
-      <View style={styles.filterRow}>
-        {['All', 'Out of Stock', 'Low Stock'].map((tab) => {
-          const active = filter === tab;
-          return (
-            <TouchableOpacity
-              key={tab}
-              style={[styles.filterPill, active && styles.filterPillActive]}
-              onPress={() => setFilter(tab)}
-            >
-              <Text
-                style={[styles.filterText, active && styles.filterTextActive]}
-              >
-                {tab}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      <ScrollView
-        style={styles.list}
+      <FlatList
+        data={alerts}
+        keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {filteredAlerts.length === 0 ? (
+        ListEmptyComponent={
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>All stocked up!</Text>
-            <Text style={styles.emptySubtitle}>
-              No products match this alert filter right now.
+            <Text style={styles.emptyBadge}>✓</Text>
+            <Text style={styles.emptyTitle}>All Stock Healthy!</Text>
+            <Text style={styles.emptySub}>
+              No products are currently below their low-stock threshold.
             </Text>
+            <Pressable
+              style={styles.emptyBtn}
+              onPress={() => router.push('/inventory')}
+            >
+              <Text style={styles.emptyBtnText}>View Inventory</Text>
+            </Pressable>
           </View>
-        ) : (
-          filteredAlerts.map((product) => {
-            const isOut = product.stockQty === 0;
-            const deficit = Math.max(1, product.lowStockLimit - product.stockQty);
-            const ratio = Math.min(
-              1,
-              product.lowStockLimit > 0
-                ? product.stockQty / product.lowStockLimit
-                : 0
-            );
+        }
+        renderItem={({ item }) => (
+          <View style={styles.card}>
+            <View style={styles.cardTop}>
+              <View style={styles.cardInfo}>
+                <Text style={styles.name}>{item.name}</Text>
+                <Text style={styles.meta}>
+                  {item.category || 'General'} • {formatCurrency(item.selling_price)}
+                </Text>
+              </View>
+              <View style={styles.stockBadge}>
+                <Text style={styles.stockBadgeText}>
+                  {item.stock_qty} / {item.low_stock_limit} min
+                </Text>
+              </View>
+            </View>
 
-            return (
-              <TouchableOpacity
-                key={product.id}
-                style={[
-                  styles.card,
-                  isOut ? styles.cardDanger : styles.cardWarning,
-                ]}
-                activeOpacity={0.78}
+            <View style={styles.actions}>
+              <Pressable
+                style={styles.restockBtn}
+                onPress={() => handleQuickRestock(item)}
+              >
+                <Text style={styles.restockBtnText}>+ Restock 10</Text>
+              </Pressable>
+              <Pressable
+                style={styles.invBtn}
                 onPress={() => router.push('/inventory')}
               >
-                <View style={styles.cardTop}>
-                  <View style={styles.titleWrap}>
-                    <Text style={styles.productName}>{product.name}</Text>
-                    <Text style={styles.categoryText}>
-                      {product.category} • Cost:{' '}
-                      {formatCurrency(product.purchaseCost)}
-                    </Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.badge,
-                      isOut ? styles.badgeDanger : styles.badgeWarning,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgeText,
-                        isOut ? styles.dangerText : styles.warningText,
-                      ]}
-                    >
-                      {isOut ? 'Out of Stock' : 'Low Stock'}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.round(ratio * 100)}%`,
-                        backgroundColor: isOut ? Colors.danger : Colors.warning,
-                      },
-                    ]}
-                  />
-                </View>
-
-                <View style={styles.cardBottom}>
-                  <Text style={styles.stockInfo}>
-                    In Stock: <Text style={styles.bold}>{product.stockQty}</Text>{' '}
-                    / Min:{' '}
-                    <Text style={styles.bold}>{product.lowStockLimit}</Text>
-                  </Text>
-                  <Text style={styles.restockLink}>
-                    Need {deficit}+ • Restock →
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })
+                <Text style={styles.invBtnText}>Open Inventory</Text>
+              </Pressable>
+            </View>
+          </View>
         )}
-      </ScrollView>
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  summaryBanner: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    paddingVertical: Spacing.sm,
-  },
-  summaryItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryNum: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  summaryLabel: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: Colors.border,
-  },
-  dangerText: { color: Colors.danger },
-  warningText: { color: Colors.warning },
-  filterRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-  },
-  filterPill: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  filterPillActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  filterText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  filterTextActive: {
-    color: Colors.white,
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
+  safe: { flex: 1, backgroundColor: Colors.background },
+  listContent: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   emptyCard: {
     backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
+    padding: Spacing.xxl,
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
+    marginTop: Spacing.lg,
   },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
+  emptyBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Colors.successLight,
+    color: Colors.success,
+    fontSize: 24,
+    fontWeight: '800',
+    textAlign: 'center',
+    lineHeight: 48,
+    marginBottom: Spacing.md,
   },
-  emptySubtitle: {
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: Colors.textPrimary },
+  emptySub: {
     fontSize: 13,
     color: Colors.textMuted,
     marginTop: 4,
     textAlign: 'center',
   },
+  emptyBtn: {
+    marginTop: Spacing.lg,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: Radius.md,
+  },
+  emptyBtnText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
-    borderWidth: 1,
-    borderLeftWidth: 4,
     padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  cardDanger: {
-    borderColor: Colors.border,
-    borderLeftColor: Colors.danger,
-  },
-  cardWarning: {
-    borderColor: Colors.border,
-    borderLeftColor: Colors.warning,
+    marginBottom: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.dangerBorder,
+    ...Shadows.sm,
   },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
-  titleWrap: {
-    flex: 1,
-  },
-  productName: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  categoryText: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 2,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  cardInfo: { flex: 1, paddingRight: Spacing.sm },
+  name: { fontSize: 15, fontWeight: '700', color: Colors.textPrimary },
+  meta: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
+  stockBadge: {
+    backgroundColor: Colors.dangerLight,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: Radius.full,
   },
-  badgeDanger: { backgroundColor: Colors.dangerLight },
-  badgeWarning: { backgroundColor: Colors.warningLight },
-  badgeText: { fontSize: 11, fontWeight: 'bold' },
-  progressTrack: {
-    height: 6,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.surfaceMuted,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: Radius.full,
-  },
-  cardBottom: {
+  stockBadgeText: { color: Colors.danger, fontSize: 11, fontWeight: '700' },
+  actions: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    paddingTop: Spacing.sm,
+  },
+  restockBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    paddingVertical: 8,
+    borderRadius: Radius.sm,
     alignItems: 'center',
   },
-  stockInfo: {
-    fontSize: 12,
-    color: Colors.textSecondary,
+  restockBtnText: { color: Colors.white, fontWeight: '700', fontSize: 12 },
+  invBtn: {
+    flex: 1,
+    backgroundColor: Colors.surfaceMuted,
+    paddingVertical: 8,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
   },
-  bold: {
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  restockLink: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: Colors.primary,
-  },
+  invBtnText: { color: Colors.textSecondary, fontWeight: '700', fontSize: 12 },
 });

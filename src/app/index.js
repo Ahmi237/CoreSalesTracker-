@@ -1,403 +1,394 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { Colors, Radius, Spacing } from '../constants/theme';
+import { router, useFocusEffect } from 'expo-router';
 import { ScreenHeader } from '../components/ScreenHeader';
-import {
-  formatCurrency,
-  INITIAL_PRODUCTS,
-  INITIAL_SALES,
-} from '../data/mockData';
+import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
+import { useApp } from '../context/AppContext';
+import { getDashboardStats } from '../database/db';
+import { formatCurrency, formatDateTime } from '../utils/format';
 
 export default function DashboardScreen() {
-  const todaysSales = INITIAL_SALES.filter((sale) => sale.isToday);
-  const todaysRevenue = todaysSales.reduce((sum, s) => sum + s.total, 0);
-  const todaysProfit = todaysSales.reduce((sum, s) => sum + s.estimatedProfit, 0);
-  const lowStockProducts = INITIAL_PRODUCTS.filter(
-    (p) => p.stockQty <= p.lowStockLimit
+  const { refreshTrigger } = useApp();
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadStats = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      const data = await getDashboardStats();
+      setStats(data);
+    } catch {
+      // handled gracefully
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadStats();
+    }, [loadStats, refreshTrigger])
   );
 
+  if (loading && !stats) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScreenHeader title="Core Sales Tracker" subtitle="Business Overview" />
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={Colors.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const s = stats || {
+    todaySalesCount: 0,
+    todayRevenue: 0,
+    todayProfit: 0,
+    totalSales: 0,
+    totalRevenue: 0,
+    totalProfit: 0,
+    productCount: 0,
+    lowStockCount: 0,
+    customerCount: 0,
+    totalReceivable: 0,
+    recentSales: [],
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Core Sales Tracker"
-        subtitle="Daily Business Summary"
+        subtitle="Smart Sales & Inventory"
         rightElement={
-          <View style={styles.datePill}>
-            <Text style={styles.datePillText}>Today</Text>
-          </View>
+          <Pressable style={styles.newSalePill} onPress={() => router.push('/sales')}>
+            <Text style={styles.newSalePillText}>+ New Sale</Text>
+          </Pressable>
         }
       />
 
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => loadStats(true)} />
+        }
       >
-        <Text style={styles.sectionTitle}>Today&apos;s Overview</Text>
+        {/* Today's Performance Hero Card */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroTop}>
+            <Text style={styles.heroLabel}>TODAY'S REVENUE</Text>
+            <View style={styles.heroBadge}>
+              <Text style={styles.heroBadgeText}>{s.todaySalesCount} sales today</Text>
+            </View>
+          </View>
+          <Text style={styles.heroValue}>{formatCurrency(s.todayRevenue)}</Text>
+          <View style={styles.heroDivider} />
+          <View style={styles.heroBottom}>
+            <View>
+              <Text style={styles.heroSubLabel}>Est. Profit Today</Text>
+              <Text style={styles.heroSubValue}>{formatCurrency(s.todayProfit)}</Text>
+            </View>
+            <View style={styles.heroRight}>
+              <Text style={styles.heroSubLabel}>Customer Credit Due</Text>
+              <Text style={styles.heroSubValue}>{formatCurrency(s.totalReceivable)}</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* KPI Grid */}
         <View style={styles.kpiGrid}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Today&apos;s Sales</Text>
-            <Text style={styles.kpiValue}>{todaysSales.length}</Text>
-            <Text style={styles.kpiHint}>Completed bills</Text>
+            <Text style={styles.kpiLabel}>Total Revenue</Text>
+            <Text style={styles.kpiValue}>{formatCurrency(s.totalRevenue)}</Text>
+            <Text style={styles.kpiHint}>{s.totalSales} all-time sales</Text>
           </View>
 
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Today&apos;s Revenue</Text>
-            <Text style={[styles.kpiValue, styles.primaryText]}>
-              {formatCurrency(todaysRevenue)}
-            </Text>
-            <Text style={styles.kpiHint}>Gross total</Text>
+            <Text style={styles.kpiLabel}>Total Products</Text>
+            <Text style={styles.kpiValue}>{s.productCount}</Text>
+            <Text style={styles.kpiHint}>{s.customerCount} customers</Text>
           </View>
 
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Estimated Profit</Text>
-            <Text style={[styles.kpiValue, styles.successText]}>
-              {formatCurrency(todaysProfit)}
-            </Text>
-            <Text style={styles.kpiHint}>Sale minus cost</Text>
-          </View>
-
-          <TouchableOpacity
+          <Pressable
             style={[
               styles.kpiCard,
-              lowStockProducts.length > 0 && styles.alertCard,
+              s.lowStockCount > 0 && styles.kpiCardAlert,
             ]}
-            activeOpacity={0.75}
             onPress={() => router.push('/alerts')}
           >
-            <Text style={styles.kpiLabel}>Low-Stock Items</Text>
+            <Text style={styles.kpiLabel}>Low Stock Alerts</Text>
             <Text
               style={[
                 styles.kpiValue,
-                lowStockProducts.length > 0 ? styles.warningText : styles.successText,
+                s.lowStockCount > 0 ? styles.textDanger : styles.textSuccess,
               ]}
             >
-              {lowStockProducts.length}
+              {s.lowStockCount}
             </Text>
-            <Text style={styles.kpiHint}>Tap to restock →</Text>
-          </TouchableOpacity>
+            <Text style={styles.kpiHint}>
+              {s.lowStockCount > 0 ? 'Tap to restock' : 'All stock healthy'}
+            </Text>
+          </Pressable>
+
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>All-Time Profit</Text>
+            <Text style={[styles.kpiValue, styles.textSuccess]}>
+              {formatCurrency(s.totalProfit)}
+            </Text>
+            <Text style={styles.kpiHint}>Gross estimate</Text>
+          </View>
         </View>
 
-        {lowStockProducts.length > 0 ? (
-          <TouchableOpacity
-            style={styles.banner}
-            activeOpacity={0.75}
-            onPress={() => router.push('/alerts')}
-          >
-            <View style={styles.bannerTextWrap}>
-              <Text style={styles.bannerTitle}>
-                {lowStockProducts.length} products need restocking
-              </Text>
-              <Text style={styles.bannerSubtitle}>
-                {lowStockProducts
-                  .slice(0, 2)
-                  .map((p) => p.name)
-                  .join(', ')}
-                {lowStockProducts.length > 2 ? ' & more' : ''}
-              </Text>
-            </View>
-            <Text style={styles.bannerAction}>View</Text>
-          </TouchableOpacity>
-        ) : null}
-
+        {/* Quick Actions */}
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsRow}>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.actionPrimary]}
-            activeOpacity={0.8}
-            onPress={() => router.push('/sales')}
-          >
-            <Text style={styles.actionPrimaryText}>+ Record Sale</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            activeOpacity={0.8}
-            onPress={() => router.push('/inventory')}
-          >
-            <Text style={styles.actionBtnText}>Manage Stock</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.actionBtn}
-            activeOpacity={0.8}
-            onPress={() => router.push('/customers')}
-          >
-            <Text style={styles.actionBtnText}>Customers</Text>
-          </TouchableOpacity>
+          <Pressable style={styles.actionBtn} onPress={() => router.push('/sales')}>
+            <Text style={styles.actionIcon}>+</Text>
+            <Text style={styles.actionText}>Record Sale</Text>
+          </Pressable>
+          <Pressable style={styles.actionBtn} onPress={() => router.push('/inventory')}>
+            <Text style={styles.actionIcon}>▣</Text>
+            <Text style={styles.actionText}>Inventory</Text>
+          </Pressable>
+          <Pressable style={styles.actionBtn} onPress={() => router.push('/customers')}>
+            <Text style={styles.actionIcon}>◎</Text>
+            <Text style={styles.actionText}>Customers</Text>
+          </Pressable>
+          <Pressable style={styles.actionBtn} onPress={() => router.push('/history')}>
+            <Text style={styles.actionIcon}>≡</Text>
+            <Text style={styles.actionText}>History</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.sectionHeaderRow}>
+        {/* Recent Sales */}
+        <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recent Sales</Text>
-          <TouchableOpacity onPress={() => router.push('/history')}>
-            <Text style={styles.linkText}>View All →</Text>
-          </TouchableOpacity>
+          <Pressable onPress={() => router.push('/history')}>
+            <Text style={styles.seeAll}>See All</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.listCard}>
-          {INITIAL_SALES.slice(0, 4).map((sale, index) => {
-            const totalItems = sale.items.reduce((sum, i) => sum + i.quantity, 0);
-            const isCredit = sale.paymentStatus === 'Credit';
-            return (
-              <TouchableOpacity
-                key={sale.id}
-                style={[styles.saleRow, index > 0 && styles.rowBorder]}
-                activeOpacity={0.75}
-                onPress={() => router.push('/history')}
-              >
-                <View style={styles.saleLeft}>
-                  <View style={styles.saleTitleRow}>
-                    <Text style={styles.saleId}>{sale.id}</Text>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        isCredit ? styles.creditBadge : styles.paidBadge,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.statusText,
-                          isCredit ? styles.creditText : styles.paidText,
-                        ]}
-                      >
-                        {sale.paymentStatus}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.saleMeta}>
-                    {sale.customerName} • {totalItems} item{totalItems > 1 ? 's' : ''} •{' '}
-                    {sale.date}, {sale.time}
+        {s.recentSales.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>No sales recorded yet</Text>
+            <Text style={styles.emptySub}>
+              Tap "+ New Sale" to record your first transaction.
+            </Text>
+          </View>
+        ) : (
+          s.recentSales.map((sale) => (
+            <Pressable
+              key={sale.id}
+              style={styles.saleRow}
+              onPress={() => router.push('/history')}
+            >
+              <View style={styles.saleInfo}>
+                <Text style={styles.saleCustomer}>
+                  {sale.customer_name || 'Walk-in Customer'}
+                </Text>
+                <Text style={styles.saleMeta}>
+                  #{sale.id} • {sale.item_count} item{sale.item_count === 1 ? '' : 's'} •{' '}
+                  {formatDateTime(sale.created_at)}
+                </Text>
+              </View>
+              <View style={styles.saleRight}>
+                <Text style={styles.saleAmount}>{formatCurrency(sale.total_amount)}</Text>
+                <View
+                  style={[
+                    styles.payBadge,
+                    sale.payment_type === 'credit' ? styles.payCredit : styles.payCash,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.payBadgeText,
+                      sale.payment_type === 'credit'
+                        ? styles.payCreditText
+                        : styles.payCashText,
+                    ]}
+                  >
+                    {sale.payment_type === 'credit' ? 'Credit' : 'Cash'}
                   </Text>
                 </View>
-
-                <Text style={styles.saleAmount}>{formatCurrency(sale.total)}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+              </View>
+            </Pressable>
+          ))
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scroll: {
-    flex: 1,
-  },
-  content: {
-    padding: Spacing.lg,
-    paddingBottom: Spacing.xxl,
-  },
-  datePill: {
-    backgroundColor: Colors.primaryLight,
-    borderWidth: 1,
-    borderColor: Colors.primaryBorder,
+  safe: { flex: 1, backgroundColor: Colors.background },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  scroll: { flex: 1 },
+  content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
+  newSalePill: {
+    backgroundColor: Colors.primary,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 5,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.full,
   },
-  datePillText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: Colors.primary,
+  newSalePillText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
+  heroCard: {
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.lg,
+    padding: Spacing.xl,
+    marginBottom: Spacing.lg,
+    ...Shadows.md,
   },
-  sectionHeaderRow: {
+  heroTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: Spacing.lg,
+  },
+  heroLabel: {
+    color: Colors.primaryBorder,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
+  heroBadge: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radius.full,
+  },
+  heroBadgeText: { color: Colors.white, fontSize: 11, fontWeight: '600' },
+  heroValue: {
+    color: Colors.white,
+    fontSize: 30,
+    fontWeight: '800',
+    marginTop: Spacing.xs,
+  },
+  heroDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginVertical: Spacing.md,
+  },
+  heroBottom: { flexDirection: 'row', justifyContent: 'space-between' },
+  heroRight: { alignItems: 'flex-end' },
+  heroSubLabel: { color: Colors.primaryBorder, fontSize: 11, fontWeight: '500' },
+  heroSubValue: { color: Colors.white, fontSize: 15, fontWeight: '700', marginTop: 2 },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.lg,
+  },
+  kpiCard: {
+    width: '48.5%',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Shadows.sm,
+  },
+  kpiCardAlert: {
+    borderColor: Colors.dangerBorder,
+    backgroundColor: Colors.dangerLight,
+  },
+  kpiLabel: { fontSize: 12, color: Colors.textMuted, fontWeight: '600' },
+  kpiValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  kpiHint: { fontSize: 11, color: Colors.textSecondary, marginTop: 2 },
+  textDanger: { color: Colors.danger },
+  textSuccess: { color: Colors.success },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: Spacing.sm,
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: Colors.textPrimary,
-    marginTop: Spacing.sm,
     marginBottom: Spacing.sm,
   },
-  linkText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.primary,
-  },
-  kpiGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.md,
-  },
-  kpiCard: {
-    width: '47%',
-    flexGrow: 1,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  alertCard: {
-    borderColor: '#FDE68A',
-    backgroundColor: '#FFFBEB',
-  },
-  kpiLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textMuted,
-  },
-  kpiValue: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-    marginTop: 6,
-  },
-  kpiHint: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 4,
-  },
-  primaryText: {
-    color: Colors.primary,
-  },
-  successText: {
-    color: Colors.success,
-  },
-  warningText: {
-    color: Colors.warning,
-  },
-  banner: {
-    marginTop: Spacing.lg,
-    backgroundColor: Colors.warningLight,
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: Radius.md,
-    padding: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bannerTextWrap: {
-    flex: 1,
-    paddingRight: Spacing.sm,
-  },
-  bannerTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#92400E',
-  },
-  bannerSubtitle: {
-    fontSize: 12,
-    color: '#B45309',
-    marginTop: 2,
-  },
-  bannerAction: {
-    fontSize: 13,
-    fontWeight: 'bold',
-    color: '#92400E',
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radius.sm,
-    overflow: 'hidden',
-  },
+  seeAll: { fontSize: 13, fontWeight: '600', color: Colors.primary },
   actionsRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xl,
   },
   actionBtn: {
-    flex: 1,
+    width: '23%',
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: Radius.md,
-    paddingVertical: 12,
+    paddingVertical: Spacing.md,
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  actionPrimary: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-  },
-  actionPrimaryText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: 'bold',
-  },
-  actionBtnText: {
-    color: Colors.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  listCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
-    overflow: 'hidden',
+    ...Shadows.sm,
+  },
+  actionIcon: { fontSize: 18, fontWeight: '700', color: Colors.primary },
+  actionText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  emptyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: Colors.textPrimary },
+  emptySub: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    marginTop: 4,
+    textAlign: 'center',
   },
   saleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.md,
-  },
-  rowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-  },
-  saleLeft: {
-    flex: 1,
-    paddingRight: Spacing.sm,
-  },
-  saleTitleRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Shadows.sm,
   },
-  saleId: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
-  statusBadge: {
+  saleInfo: { flex: 1, paddingRight: Spacing.sm },
+  saleCustomer: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary },
+  saleMeta: { fontSize: 11, color: Colors.textMuted, marginTop: 2 },
+  saleRight: { alignItems: 'flex-end' },
+  saleAmount: { fontSize: 14, fontWeight: '800', color: Colors.textPrimary },
+  payBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: Radius.full,
-  },
-  paidBadge: {
-    backgroundColor: Colors.successLight,
-  },
-  creditBadge: {
-    backgroundColor: Colors.dangerLight,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  paidText: {
-    color: Colors.success,
-  },
-  creditText: {
-    color: Colors.danger,
-  },
-  saleMeta: {
-    fontSize: 12,
-    color: Colors.textMuted,
     marginTop: 4,
   },
-  saleAmount: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-  },
+  payCash: { backgroundColor: Colors.successLight },
+  payCredit: { backgroundColor: Colors.warningLight },
+  payBadgeText: { fontSize: 10, fontWeight: '700' },
+  payCashText: { color: Colors.success },
+  payCreditText: { color: Colors.warning },
 });

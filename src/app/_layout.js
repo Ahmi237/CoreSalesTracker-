@@ -1,14 +1,26 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Tabs } from 'expo-router';
+import { Stack, Tabs, router, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Colors, Radius, Spacing } from '../constants/theme';
 import { TabBarIcon } from '../components/TabBarIcon';
 import { AppProvider, useApp } from '../context/AppContext';
 
-function AppTabs() {
-  const { isReady, dbError, lowStockCount, retryInit } = useApp();
+function AppNavigator() {
+  const { isReady, authLoading, user, dbError, lowStockCount, retryInit } = useApp();
+  const segments = useSegments();
+
+  useEffect(() => {
+    if (!isReady || authLoading) return;
+    const inAuthGroup = segments[0] === 'login' || segments[0] === 'register';
+
+    if (!user && !inAuthGroup) {
+      router.replace('/login');
+    } else if (user && inAuthGroup) {
+      router.replace('/');
+    }
+  }, [isReady, authLoading, user, segments]);
 
   if (dbError) {
     return (
@@ -22,12 +34,21 @@ function AppTabs() {
     );
   }
 
-  if (!isReady) {
+  if (!isReady || authLoading) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={Colors.primary} />
         <Text style={styles.loadingText}>Loading Core Sales Tracker...</Text>
       </View>
+    );
+  }
+
+  if (!user) {
+    return (
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="login" />
+        <Stack.Screen name="register" />
+      </Stack>
     );
   }
 
@@ -94,6 +115,24 @@ function AppTabs() {
           ),
         }}
       />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="login"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="register"
+        options={{
+          href: null,
+        }}
+      />
     </Tabs>
   );
 }
@@ -103,7 +142,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <AppProvider>
-        <AppTabs />
+        <AppNavigator />
       </AppProvider>
     </SafeAreaProvider>
   );

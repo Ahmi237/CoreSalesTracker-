@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Colors, Radius, Shadows, Spacing } from '../constants/theme';
 import { useApp } from '../context/AppContext';
@@ -72,9 +73,17 @@ export default function DashboardScreen() {
         title="Core Sales Tracker"
         subtitle="Smart Sales & Inventory"
         rightElement={
-          <Pressable style={styles.newSalePill} onPress={() => router.push('/sales')}>
-            <Text style={styles.newSalePillText}>+ New Sale</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable style={styles.newSalePill} onPress={() => router.push('/sales')}>
+              <Text style={styles.newSalePillText}>+ New Sale</Text>
+            </Pressable>
+            <Pressable
+              style={{ padding: 6, backgroundColor: Colors.surfaceMuted, borderRadius: Radius.full }}
+              onPress={() => router.push('/profile')}
+            >
+              <Ionicons name="person-circle-outline" size={24} color={Colors.primary} />
+            </Pressable>
+          </View>
         }
       />
 
